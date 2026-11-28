@@ -71,9 +71,9 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 | `show_folder` | 폴더 안의 채보 전체 (표 반환) | `name: str` | 표 | never |
 | `add_chart` | 채보 한 개 추가 | `name: str, chart: ChartRef` | optional | never |
 | `remove_chart` | 채보 한 개 삭제 | `name: str, chart: ChartRef` | optional | never |
-| `add_to_folder` | 이미 있는 폴더에 작업 표의 채보 행을 일괄 추가(이미 든 것은 뺌) | `name: str, table: TableRef` | required | bulk |
-| `remove_from_folder` | 폴더에서 작업 표의 채보 행 중 든 것만 일괄 삭제 | `name: str, table: TableRef` | required | bulk |
-| `save_table` | 작업 표의 채보 행(곡·난이도가 찬 행)으로 **새 폴더** 만들기. 같은 이름이 있으면 에러, 칸은 저장하지 않음 | `table: TableRef`, `name: str` | required | bulk |
+| `add_to_folder` | 이미 있는 폴더에 작업 표의 채보 행을 일괄 추가(이미 든 것은 뺌) | `name: str, table: TableRef` | optional | bulk |
+| `remove_from_folder` | 폴더에서 작업 표의 채보 행 중 든 것만 일괄 삭제 | `name: str, table: TableRef` | optional | bulk |
+| `save_table` | 작업 표의 채보 행(곡·난이도가 찬 행)으로 **새 폴더** 만들기. 같은 이름이 있으면 에러, 칸은 저장하지 않음 | `table: TableRef`, `name: str` | optional | bulk |
 | `set_note` | 폴더 메모 설정/덧붙이기/지우기(빈 문자열) | `name: str, text: str, append=False` | optional | never |
 
 `show_folder`의 표: 가리키는 것 `chunithm.chart`, 칸 곡·난이도·상수, 표 요약 `폴더`·`메모`(있을 때), `subject`는 본인. 채보가 없는 폴더는 표 없이 안내 문구만 낸다. `save_table`은 `mutates=True`라 "동기화 전 값" 표를 받지 않고(실행기가 막는다), `TableRef`를 받으니 슬래시가 없다. 이미 있는 폴더에 표를 더하는 도구는 Part 6(데이터 바꾸기)에서 한다.
@@ -131,3 +131,7 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 - 실행 직전에 폴더를 다시 읽어 이미 든 채보(추가)·없는 채보(삭제)를 뺀다. `count`와 실행 결과는 실제로 바뀐 개수만이고, 뺀 개수는 `already`·`missing`과 `notes`·`display`("N개는 이미 폴더에 있음")에 있다.
 - `save_table`과 같은 표→채보 키 변환(`_table_chart_keys`)을 쓴다. 표 과정의 "뺌" 안내(곡 단위 행을 뺀 수 등)도 `notes`에 그대로 싣는다.
 - 슬래시 입구는 없다(표는 슬래시로 가리킬 수 없다).
+
+## 일괄 결과는 짧게 (2026-11-28 사용자 요청)
+
+- 실기: 폴더 일괄 저장 뒤 유니의 한 줄 요약에 "…44개를 담았어: 곡 15개 외 29개" 표시물이 또 붙어 길었다. 실행 결과 표시물은 곡 목록 없이 "'이름' 폴더를 만들고 N개를 담았어."로 줄이고 `optional`로 바꿨다(`data.charts`는 남긴다). 확인 버튼에 붙는 실행 전 목록(`dry_run`)은 그대로다.

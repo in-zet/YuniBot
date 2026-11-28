@@ -151,7 +151,12 @@ async def run(
 
     # 변화가 없어도 모은다 — 받는 쪽이 has_new_plays를 보고 현재값만 돌려준다.
     sections = await ctx.emit_gather(f"{ctx.game}.sync.completed", completed)
-    yuni_line = "" if quiet else await ctx.yuni.line(sections, player_id=ctx.player_id, guild_id=ctx.guild_id)
+    # 새로 친 기록이 없으면 한마디를 붙이지 않는다 — 변화 없음 표만으로 충분하고, 이때 한마디가 "다음 판에 다시 보자" 같은
+    # 권유로 흐르기 쉬웠다(2026-11-28 사용자 결정 B, 요약 모델이 지시를 어겨 10번 중 4번).
+    yuni_line = (
+        "" if quiet or not result.has_new_plays
+        else await ctx.yuni.line(sections, player_id=ctx.player_id, guild_id=ctx.guild_id)
+    )
 
     footer: str | None = None
     if result.rating_mismatch:

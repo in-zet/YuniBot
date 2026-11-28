@@ -76,7 +76,7 @@ class TurnTrace:
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     lineage: dict[str, set[str]] = field(default_factory=dict)
     shown_table_ids: list[str] = field(default_factory=list)
-    # 유니가 쓴 답(도구 표시물 제외). `must_not_say` 판정에 쓴다.
+    # 플레이어가 받는 글(유니의 말 + 붙는 표시물). `must_not_say` 판정에 쓴다.
     answer: str = ""
 
     @property
@@ -324,7 +324,6 @@ async def _run_turn(
     elapsed = time.monotonic() - started
     trace = loop.trace
     trace.shown_table_ids = list(result.drawn_table_ids) or ([result.last_table_id] if result.last_table_id else [])
-    trace.answer = result.text or ""
     return result, trace, elapsed
 
 
@@ -400,8 +399,10 @@ async def _run_all(args: argparse.Namespace, config: CoreConfig) -> None:
                     config.agent_model, input_tokens=result.usage.input_tokens,
                     output_tokens=result.usage.output_tokens, cached_input_tokens=result.usage.cached_input_tokens,
                 )
-                problems = judge_example(case, trace) if isinstance(case, EvalCase) else judge_scenario(case, trace)
                 assembled = assemble_response(result)
+                # 플레이어가 받는 글 전부(유니의 말 + 붙는 표시물). `must_not_say`가 이걸 본다.
+                trace.answer = "\n".join([assembled.text, *(d.content for d in assembled.displays if d.content)])
+                problems = judge_example(case, trace) if isinstance(case, EvalCase) else judge_scenario(case, trace)
                 if result.numeric_retried:
                     report.numeric_retries += 1
                 if assembled.numeric_violation:

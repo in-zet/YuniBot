@@ -282,9 +282,12 @@ async def save_table(
                 "VALUES (?, ?, ?, ?, ?)",
                 (folder_id, title, chart_type, difficulty, now),
             )
+    # 실행 결과는 곡 목록 없이 짧게, 유니가 한 줄로 전하면 붙이지 않는다(2026-11-28 사용자 요청 — 확인 버튼에서 이미
+    # 목록을 봤고, 유니의 요약 뒤에 15곡짜리 목록이 또 붙어 길었다). 폴더 안은 show_folder로 본다.
     return ToolResult(
         data={"name": name, "count": len(keys), "notes": notes},
-        display=Display(content=f"'{name}' 폴더를 만들고 {len(keys)}개를 담았어: {_display_names(labels)}"),
+        display=Display(content=f"'{name}' 폴더를 만들고 {len(keys)}개를 담았어.{_notes_text(notes)}"),
+        display_mode="optional",
     )
 
 
@@ -405,10 +408,8 @@ async def add_to_folder(
         await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
     return ToolResult(
         data={"count": len(targets), "charts": names, "already": already, "notes": notes},
-        display=Display(
-            content=f"'{folder['name']}'에 {len(targets)}개를 추가했어: {_display_names(names)}{_notes_text(notes)}"
-        ),
-        display_mode="required",
+        display=Display(content=f"'{folder['name']}'에 {len(targets)}개를 추가했어.{_notes_text(notes)}"),
+        display_mode="optional",
     )
 
 
@@ -455,10 +456,8 @@ async def remove_from_folder(
         await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
     return ToolResult(
         data={"count": len(targets), "charts": names, "missing": missing, "notes": notes},
-        display=Display(
-            content=f"'{folder['name']}'에서 {len(targets)}개를 뺐어: {_display_names(names)}{_notes_text(notes)}"
-        ),
-        display_mode="required",
+        display=Display(content=f"'{folder['name']}'에서 {len(targets)}개를 뺐어.{_notes_text(notes)}"),
+        display_mode="optional",
     )
 
 

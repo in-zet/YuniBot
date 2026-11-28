@@ -282,6 +282,17 @@ async def test_run_without_new_plays_still_gathers_and_reports_no_sessions(skill
     assert reported["sessions"] == []
 
 
+async def test_run_without_new_plays_has_no_yuni_line(skill: ModuleType) -> None:
+    """새로 친 기록이 없으면 한마디를 붙이지 않는다(2026-11-28 사용자 결정 — 이때 한마디가 권유로 흐렀다)."""
+    f = ctx_with_fake_services(has_new_plays=False, sections=[_REPORT_SECTIONS[0]])
+
+    result = await skill.run(f.ctx)
+
+    assert f.yuni.calls == []
+    assert result.display is not None and "유니 한마디" not in (result.display.content or "")
+    assert _reported(f)["yuni_line"] == ""
+
+
 async def test_completed_payload_has_exact_keys(skill: ModuleType) -> None:
     f = ctx_with_fake_services()
 

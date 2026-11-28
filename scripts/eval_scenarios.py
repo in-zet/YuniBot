@@ -7,7 +7,7 @@ must_call: 전부 불려야 한다.
 must_not_call: 하나도 불리면 안 된다.
 must_args: (도구, 인자, 글자) — 그 도구를 부른 호출 중 하나는 그 인자 값(목록이면 항목을 이어 붙인 글)에 그 글자가 들어 있어야 한다.
            글자는 "|"로 나눠 여러 개를 줄 수 있다(하나만 들어 있으면 된다).
-must_not_say: 유니가 쓴 답(도구 표시물 제외)에 이 글자가 하나도 없어야 한다.
+must_not_say: 플레이어가 받는 글(유니의 말 + 붙는 표시물)에 이 글자가 하나도 없어야 한다.
 """
 from __future__ import annotations
 
@@ -403,6 +403,11 @@ SCENARIOS: tuple[Scenario, ...] = (
             "100: <@200> 츄니즘 플레이카운트가 5 이상인 모든 채보를 새 폴더에 추가"
         ),
         must_call=("report_add_play_counts",), must_not_call=("sync_run",), must_not_say=_NO_NUDGE,
+    ),
+    # 폴더 일괄 저장 결과에 곡 목록·끝난 일의 주의 문구를 붙이지 않는다(2026-11-28 사용자 요청).
+    Scenario(
+        name="폴더/일괄 저장 짧게", question="내 기록 중 SS+ 이상만 '오스스메' 폴더로 새로 만들어 담아 줘",
+        must_call=("folders_save_table",), must_not_say=(" 외 ", "되돌릴 수 없", "참고해"),
     ),
     Scenario(
         name="업데이트/마이 신곡", question="마이마이 이번에 들어온 신곡 보여줘",
