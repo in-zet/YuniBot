@@ -1026,6 +1026,11 @@ def _sync_diff(
     )
 
 
+def _in_frame(*titles: str) -> tuple[list[PbRow], list[PbRow]]:
+    """갱신 목록에 보일 채보(지금 프레임 안). 리포트는 프레임 안 갱신만 줄로 보인다."""
+    return [_pb(t, "MAS", 1_000_000, "SS", 15.0, "16.00") for t in titles], []
+
+
 def _payload(*, has_new_plays: bool, focus: list[dict[str, str]] | None = None) -> dict[str, Any]:
     return {
         "player_id": "me",
@@ -1076,7 +1081,10 @@ async def test_sync_report_with_updates_has_summary_list_and_great_stage(skill: 
     ]
     diff = _sync_diff(updates=updates, exits=[FrameExit(song_title="곡 X", difficulty="MAS", old_rating=Decimal("16.50"))])
     f = _ctx(
-        records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND}),
+        records=_FakeRecords(
+            diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND},
+            frames={"me": _in_frame("곡 A", "곡 B", "곡 N")},
+        ),
         consts={("곡 A", "MAS"): 15.3, ("곡 B", "MAS"): 14.9},
     )
 
@@ -1135,7 +1143,8 @@ async def test_sync_report_splits_update_list_by_date(skill: ModuleType) -> None
                     old_rating="16.00", new_rating="16.30", session="s2", estimated=True),
         ],
     )
-    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND}))
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND},
+                             frames={"me": _in_frame("곡 A", "곡 B")}))
 
     section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=True))
 
@@ -1168,6 +1177,64 @@ async def test_sync_report_focus_filters_update_list_but_keeps_summary(skill: Mo
     assert "16.9000 → 16.9400" in content
     assert [u["song_title"] for u in section.data["chart_updates"]] == ["Chronomia"]
     assert section.data["chart_updates_total"] == 2
+
+
+async def test_sync_report_lists_only_updates_inside_the_current_frame(skill: ModuleType) -> None:
+    """2026-11-29 사용자 결정: 갱신 목록은 프레임 진입·프레임 안 변동만 보이고, 프레임 밖 갱신은 개수만 남긴다."""
+    updates = [
+        _update("곡 A", old=1_006_800, new=1_007_620, old_rank="SS+", new_rank="SSS",
+                old_rating="17.16", new_rating="17.31"),
+        _update("곡 E", old=990_000, new=1_001_000, old_rank="S+", new_rank="SS",
+                old_rating="15.00", new_rating="16.90", entered=True),
+        _update("곡 밖1", old=970_000, new=980_000, old_rank="S", new_rank="S",
+                old_rating="12.00", new_rating="12.40"),
+        _update("곡 밖2", old=None, new=950_000, old_rank=None, new_rank="AAA",
+                old_rating=None, new_rating="11.00"),
+    ]
+    diff = _sync_diff(updates=updates)
+    f = _ctx(records=_FakeRecords(
+        diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND},
+        frames={"me": _in_frame("곡 A", "곡 E")},
+    ))
+
+    section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=True))
+
+    content = _section_content(section)
+    assert "갱신 4채보 (프레임 밖 2채보 생략)" in content
+    assert "곡 A MAS" in content and "곡 E MAS" in content and "프레임 진입" in content
+    assert "곡 밖1" not in content and "곡 밖2" not in content
+    assert [u["song_title"] for u in section.data["chart_updates"]] == ["곡 A", "곡 E"]
+    assert section.data["chart_updates_total"] == 4
+    assert section.data["chart_updates_outside_frame"] == 2
+
+
+async def test_sync_report_without_frame_updates_shows_only_the_summary(skill: ModuleType) -> None:
+    diff = _sync_diff(updates=[
+        _update("곡 밖", old=970_000, new=980_000, old_rank="S", new_rank="S", old_rating="12.00", new_rating="12.40"),
+    ])
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND}))
+
+    section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=True))
+
+    content = _section_content(section)
+    assert "갱신 1채보 (프레임 밖 1채보 생략)" in content
+    assert "곡 밖" not in content.replace("프레임 밖", "")
+    assert section.stage == "good"  # 반응 단계는 전체 갱신 기준 그대로
+
+
+async def test_sync_report_focus_shows_the_chosen_chart_even_outside_the_frame(skill: ModuleType) -> None:
+    diff = _sync_diff(updates=[
+        _update("곡 밖", old=970_000, new=980_000, old_rank="S", new_rank="S", old_rating="12.00", new_rating="12.40"),
+    ])
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND}))
+
+    section = await skill.on_sync_completed(
+        f.ctx, _payload(has_new_plays=True, focus=[{"song_title": "곡 밖", "difficulty": "MAS"}])
+    )
+
+    content = _section_content(section)
+    assert "곡 밖 MAS" in content and "970,000 → 980,000" in content
+    assert "생략" not in content
 
 
 async def test_sync_report_without_diff_falls_back_to_current_values(skill: ModuleType) -> None:
@@ -1228,7 +1295,8 @@ async def test_sync_report_shows_pb_missing_from_recent_history_as_estimated(ski
                     old_rating="16.00", new_rating="16.20", session="s-est", estimated=True),
         ],
     )
-    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND}))
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": diff}, summaries={"me": _SUMMARY}, deltas={"me": _DELTAS_SECOND},
+                             frames={"me": _in_frame("곡 A")}))
 
     section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=True))
 

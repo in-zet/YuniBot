@@ -1219,10 +1219,17 @@ async def _sync_section(ctx: ToolContext, payload: dict[str, Any]) -> Section:
             data={"kind": "sync_report", "has_new_plays": bool(payload.get("has_new_plays")), **metric_data},
         )
 
+    # 갱신 목록은 지금 레이팅 프레임 안의 채보만 보인다 — 프레임 진입과 프레임 안 곡 레이팅 변동. 프레임 밖 갱신은
+    # 개수만 남긴다(2026-11-29 사용자 결정 — 많이 친 날 갱신 수십 줄이 다 나왔다). focus로 고른 채보는 프레임 밖이어도 보인다.
     focus = _focus_keys(payload)
+    frame_best, frame_new = await ctx.records.current_frames(player_id)
+    frame_keys = {(r.song_title, r.chart_type, r.difficulty) for r in (*frame_best, *frame_new)}
     shown_updates = [
-        u for u in diff.chart_updates if focus is None or (u.song_title, u.difficulty) in focus
+        u for u in diff.chart_updates
+        if ((u.song_title, u.difficulty) in focus if focus is not None
+            else (u.song_title, u.chart_type, u.difficulty) in frame_keys)
     ]
+    outside_frame = 0 if focus is not None else len(diff.chart_updates) - len(shown_updates)
     sessions = list(diff.sessions)
     session_by_id = {s.id: s for s in sessions}
 
@@ -1233,7 +1240,10 @@ async def _sync_section(ctx: ToolContext, payload: dict[str, Any]) -> Section:
     metric_lines, metric_data = _metric_lines(deltas, profile)
     dates = ", ".join(session_label(s.id) for s in sessions) or "날짜 미상"
     blocks: list[str] = [
-        "\n".join([f"세션 요약  {dates}", *metric_lines, f"갱신 {len(diff.chart_updates)}채보"])
+        "\n".join([
+            f"세션 요약  {dates}", *metric_lines,
+            f"갱신 {len(diff.chart_updates)}채보" + (f" (프레임 밖 {outside_frame}채보 생략)" if outside_frame else ""),
+        ])
     ]
 
     # 갱신 목록은 날짜(세션)별로 나눈다. 세션에 없는 session_id(일어나면 안 됨)는 마지막에 모은다.
@@ -1278,6 +1288,7 @@ async def _sync_section(ctx: ToolContext, payload: dict[str, Any]) -> Section:
             "focus": payload.get("focus"),
             "chart_updates": [_update_data(u, profile) for u in shown_updates],
             "chart_updates_total": len(diff.chart_updates),
+            "chart_updates_outside_frame": outside_frame,
             "unchanged_plays": [
                 {"song_title": p.song_title, "difficulty": p.difficulty, "play_count": p.play_count,
                  "current_score": p.current_score, "session_id": p.session_id}
