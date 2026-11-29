@@ -735,6 +735,14 @@ _TABLE_SKILL_BODY = (
     "async def draw(ctx: ToolContext, table: TableRef) -> ToolResult:\n"
     '    """테스트용: 표를 그림으로 그렸다고 알린다."""\n'
     "    return ToolResult(data={'drawn': True}, drew_table=table.id)\n\n\n"
+    "@tool(mutates=True)\n"
+    "async def consume(ctx: ToolContext, table: TableRef) -> ToolResult:\n"
+    '    """테스트용: 표의 곡을 어딘가에 넣었다고 알린다(바꾸는 도구)."""\n'
+    "    return ToolResult(data={'count': table.row_count})\n\n\n"
+    "@tool()\n"
+    "async def look(ctx: ToolContext, table: TableRef) -> ToolResult:\n"
+    '    """테스트용: 표를 읽기만 한다."""\n'
+    "    return ToolResult(data={'count': table.row_count})\n\n\n"
     "@tool()\n"
     "async def broken_table(ctx: ToolContext) -> ToolResult:\n"
     '    """테스트용: 표와 함께 에러를 낸다."""\n'
@@ -862,6 +870,42 @@ async def test_a_table_drawn_by_a_picture_tool_is_recorded_as_drawn(tmp_path: Pa
     assert seen[1] == {"drawn": True}
     assert result.last_table_id == "t1"
     assert result.drawn_table_ids == ["t1"]
+
+
+@pytest.mark.asyncio
+async def test_a_table_used_by_a_mutating_tool_is_recorded_as_consumed(tmp_path: Path) -> None:
+    """2026-11-29 실기: 폴더에서 뺄 곡을 거른 표가 턴 끝에 결과처럼 통째로 붙었다. 바꾸는 도구가 쓴 입력 표는 붙이지 않는다."""
+    result, _seen, _store = await _run_table_turns(tmp_path, [("make", {}), ("consume", {"table": "t1"})])
+
+    assert result.last_table_id == "t1"
+    assert "t1" in result.consumed_table_ids
+
+
+@pytest.mark.asyncio
+async def test_a_mutating_tool_given_an_earlier_table_still_hides_the_later_intermediate_table(tmp_path: Path) -> None:
+    """모델이 거른 표(t2) 말고 앞 표(t1)로 일을 해도, 그 전에 만든 표는 모두 중간 표라 붙이지 않는다."""
+    result, _seen, _store = await _run_table_turns(
+        tmp_path, [("make", {}), ("echo", {"table": "t1"}), ("consume", {"table": "t1"})]
+    )
+
+    assert result.last_table_id == "t2"
+    assert {"t1", "t2"} <= set(result.consumed_table_ids)
+
+
+@pytest.mark.asyncio
+async def test_a_table_made_after_the_action_is_still_shown(tmp_path: Path) -> None:
+    result, _seen, _store = await _run_table_turns(tmp_path, [("make", {}), ("consume", {"table": "t1"}), ("make", {})])
+
+    assert result.last_table_id == "t2"
+    assert "t2" not in result.consumed_table_ids
+
+
+@pytest.mark.asyncio
+async def test_a_table_only_read_by_a_tool_is_not_consumed(tmp_path: Path) -> None:
+    result, _seen, _store = await _run_table_turns(tmp_path, [("make", {}), ("look", {"table": "t1"})])
+
+    assert result.last_table_id == "t1"
+    assert result.consumed_table_ids == []
 
 
 @pytest.mark.asyncio

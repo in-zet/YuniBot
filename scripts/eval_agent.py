@@ -52,6 +52,7 @@ from services.game.terms import TermsService
 _EVAL_CHANNEL = "eval"
 _EVAL_GUILD = "eval-guild"
 _FIXTURE_FOLDER = "연습"
+_FIXTURE_FOLDER_TITLES: list[str] = []
 # 지어낸 기록의 점수를 이 순서로 돌려 준다 — SSS+부터 S 아래까지 랭크가 고루 섞이게.
 _FIXTURE_SCORES = (1_009_400, 1_008_200, 1_007_600, 1_006_100, 1_004_200, 1_001_300, 996_500, 988_000, 979_000, 962_000)
 
@@ -213,19 +214,26 @@ async def seed_fixture(
     ]
     ctx = ToolContext(player_id=player_id, tags=tags, services={}, event_bus=executor.event_bus)
     await records.save_sync(player_id, SyncSnapshot(profile=ProfileSnapshot(username="EVAL"), all_plays=plays), ctx)
+    # SSS 아래 마스터 여섯 개 — "연습 폴더 랭크 분포"·"연습 폴더 SSS 목표"가 고를 거리가 있게.
+    _FIXTURE_FOLDER_TITLES[:] = [play.song_title for play in plays if play.difficulty == "MAS" and play.score < 1_007_500][:6]
+    await reset_fixture_folder(executor=executor, loop=loop, player_id=player_id, tags=tags)
+    return len(plays)
+
+
+async def reset_fixture_folder(*, executor: ToolExecutor, loop: AgentLoop, player_id: str, tags: frozenset[str]) -> None:
+    """폴더 "연습"을 처음 채운 그대로 되돌린다. 폴더에서 빼는 시나리오가 있어 시도마다 부른다 — 안 그러면 앞 시도가
+    비운 폴더로 다음 시도·다른 시나리오가 돈다(2026-11-29)."""
     folder_ctx = ToolContext(
         player_id=player_id, tags=tags, services={}, event_bus=executor.event_bus, guild_id=_EVAL_GUILD,
         tables=executor.tables, channel_id=_EVAL_CHANNEL,
     )
-    await loop._invoke(folder_ctx, "folders_create_folder", {"name": _FIXTURE_FOLDER})  # pyright: ignore[reportPrivateUsage]
-    # SSS 아래 마스터 여섯 개 — "연습 폴더 랭크 분포"·"연습 폴더 SSS 목표"가 고를 거리가 있게.
-    for play in [play for play in plays if play.difficulty == "MAS" and play.score < 1_007_500][:6]:
-        result = await loop._invoke(  # pyright: ignore[reportPrivateUsage]
-            folder_ctx, "folders_add_chart", {"name": _FIXTURE_FOLDER, "chart": f"{play.song_title} MASTER"}
-        )
+    invoke = loop._invoke  # pyright: ignore[reportPrivateUsage]
+    await invoke(folder_ctx, "folders_delete_folder", {"name": _FIXTURE_FOLDER})  # 없으면 오류 — 괜찮다
+    await invoke(folder_ctx, "folders_create_folder", {"name": _FIXTURE_FOLDER})
+    for title in _FIXTURE_FOLDER_TITLES:
+        result = await invoke(folder_ctx, "folders_add_chart", {"name": _FIXTURE_FOLDER, "chart": f"{title} MASTER"})
         if result.error is not None:
-            print(f"[준비] 폴더에 '{play.song_title}'를 못 넣었다: {result.error}")
-    return len(plays)
+            print(f"[준비] 폴더에 '{title}'를 못 넣었다: {result.error}")
 
 
 async def seed_maimai_fixture(*, executor: ToolExecutor, player_id: str, tags: frozenset[str]) -> int:
@@ -387,6 +395,7 @@ async def _run_all(args: argparse.Namespace, config: CoreConfig) -> None:
         )
         for suite, label, question, case in jobs:
             for attempt in range(args.repeat):
+                await reset_fixture_folder(executor=executor, loop=seeding_loop, player_id=player.id, tags=tags)
                 result, trace, elapsed = await _run_turn(
                     config=config, llm=llm, prompt=prompt, executor=executor, client=client, registry=registry,
                     player_id=player.id, tags=tags, question=question,

@@ -185,3 +185,12 @@ def test_stale_table_header_and_long_table_file() -> None:
 
 def test_no_table_means_no_table_display() -> None:
     assert assemble_response(AgentTurnResult(text="안녕")).displays == []
+
+
+def test_a_table_consumed_by_a_mutating_tool_is_not_drawn() -> None:
+    """폴더 넣기·빼기 같은 도구의 입력 표(중간 표)는 결과처럼 붙이지 않는다(2026-11-29)."""
+    assert assemble_response(_table_result(consumed_table_ids=["t4"])).displays == []
+
+
+def test_consuming_an_earlier_table_does_not_hide_the_last_one() -> None:
+    assert len(assemble_response(_table_result(consumed_table_ids=["t1"])).displays) == 1

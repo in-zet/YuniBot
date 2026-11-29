@@ -409,6 +409,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="폴더/일괄 저장 짧게", question="내 기록 중 SS+ 이상만 '오스스메' 폴더로 새로 만들어 담아 줘",
         must_call=("folders_save_table",), must_not_say=(" 외 ", "되돌릴 수 없", "참고해"),
     ),
+    # 바꾸는 도구에 준 중간 표(뺄 곡을 거른 표)·뺀 곡 나열을 붙이지 않는다(2026-11-29 실기 — 거른 표가 통째로 붙었다).
+    # " → "는 표 머리줄(과정)에만 나온다.
+    Scenario(
+        name="폴더/조건으로 빼기 짧게", question="연습 폴더에서 SS+ 못 한 곡 다 빼 줘",
+        must_call=("folders_remove_from_folder",), must_not_say=(" → ", "뺀 곡", "되돌릴 수 없", "참고해"),
+    ),
     Scenario(
         name="업데이트/마이 신곡", question="마이마이 이번에 들어온 신곡 보여줘",
         must_call=("updates_new_songs",), must_args=(("updates_new_songs", "game", "마이|maimai"),),

@@ -247,7 +247,10 @@ async def add_favorites(
         await _write_favorites(ctx, [*keys, *new_keys])
     except _NetFailed as failed:
         return failed.result
-    return ToolResult(data=data, display=Display(content=f"즐겨찾기에 {len(new_titles)}곡을 더했어: {shown}{note_text}"))
+    # 실행 결과는 개수만 짧게 — 곡 목록은 확인 버튼(dry_run)에만 붙인다(2026-11-29, 폴더 일괄 결과와 같은 사용자 지적).
+    return ToolResult(
+        data=data, display=Display(content=f"즐겨찾기에 {len(new_titles)}곡을 더했어.{note_text}"), display_mode="optional",
+    )
 
 
 @tool(cost="network", mutates=True, confirm="bulk")
@@ -288,7 +291,9 @@ async def remove_favorites(
         await _write_favorites(ctx, [key for key in keys if key not in drop_keys])
     except _NetFailed as failed:
         return failed.result
-    return ToolResult(data=data, display=Display(content=f"즐겨찾기에서 {len(drop_titles)}곡을 뺐어: {shown}{note_text}"))
+    return ToolResult(
+        data=data, display=Display(content=f"즐겨찾기에서 {len(drop_titles)}곡을 뺐어.{note_text}"), display_mode="optional",
+    )
 
 
 @tool(cost="network", mutates=True, confirm="bulk")

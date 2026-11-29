@@ -31,10 +31,11 @@ from core.numeric_check import (
 from core.prompt import PromptAssembler
 from core.registry import LoadedSkill
 from core.registry_snapshot import RegistrySnapshot
+from core.schema import build_arg_schema
 from core.skill_loading import SkillLoadState
-from core.tables import WorkTable, summarize_table
+from core.tables import TableError, WorkTable, parse_table_arg, summarize_table
 from core.threads import ThreadEndRequest
-from core.tool_types import Display, ToolContext, ToolResult
+from core.tool_types import Display, TableRef, ToolContext, ToolResult
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +90,8 @@ class AgentTurnResult:
     last_table_id: str | None = None
     # 그림 표 도구가 이미 그린 표. 글자로 다시 그리지 않는다.
     drawn_table_ids: list[str] = field(default_factory=list)
+    # 바꾸는 도구가 입력으로 쓴 표(`ToolResult.consumed_tables`). 글자로 붙이지 않는다.
+    consumed_table_ids: list[str] = field(default_factory=list)
     # 마지막 표 본체와 옛 값 여부. 턴 끝 글자 출력(core/response_assembly.py)이 쓴다.
     last_table: WorkTable | None = None
     last_table_stale: bool = False
@@ -411,6 +414,11 @@ class AgentLoop:
                     )
                 if tool_result.drew_table is not None and tool_result.error is None:
                     result.drawn_table_ids.append(tool_result.drew_table)
+                if tool_result.error is None and tool_result.consumed_tables:
+                    # 바꾸는 도구가 표를 받아 일을 마쳤으면 그 전에 만든 표는 모두 일을 위한 중간 표다 — 모델이 마지막 표 말고
+                    # 앞 표를 넘긴 경우에도(2026-11-29 평가) 마지막 표를 붙이지 않는다. 그 뒤에 새로 만든 표는 붙는다.
+                    result.consumed_table_ids.extend(tool_result.consumed_tables)
+                    result.consumed_table_ids.extend(result.turn_table_ids)
                 if tool_result.data:
                     result.collected_data.append(tool_result.data)
                 if tool_result.error:
@@ -495,12 +503,16 @@ class AgentLoop:
             # 컨텍스트가 없다). 슬래시처럼 버튼으로 다시 묻는 대신, 플레이어가 이미 멘션으로
             # 명시적으로 요청한 것 자체를 확인으로 보고 바로 실행한다(2026-10-18 사용자 결정).
             assert outcome.confirm_token is not None
-            return await self._executor.confirm(
+            result = await self._executor.confirm(
                 outcome.confirm_token, confirmed=True, player_id=scoped_ctx.player_id
             )
-        assert outcome.result is not None
-        outcome.result.table_stale = outcome.stale_input
-        return outcome.result
+        else:
+            assert outcome.result is not None
+            result = outcome.result
+            result.table_stale = outcome.stale_input
+        if spec.mutates and result.error is None:
+            result.consumed_tables = _input_table_ids(spec, args)
+        return result
 
     def _scoped_ctx(
         self, ctx: ToolContext, *, skill_name: str | None, declared_services: list[str]
@@ -549,3 +561,16 @@ class AgentLoop:
             tables=self._executor.tables if "tables" in declared else None,
             channel_id=ctx.channel_id,
         )
+
+
+def _input_table_ids(spec: ToolSpec, args: dict[str, Any]) -> list[str]:
+    """도구 인자 중 표(`TableRef`)로 받은 것의 표 id. 번호(`"t3:2"`)가 붙어도 표 id만 본다."""
+    ids: list[str] = []
+    for arg in build_arg_schema(spec.fn).args:
+        raw = args.get(arg.name)
+        if arg.py_type is TableRef and isinstance(raw, str):
+            try:
+                ids.append(parse_table_arg(raw)[0])
+            except TableError:
+                continue
+    return ids

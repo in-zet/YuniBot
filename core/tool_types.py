@@ -124,6 +124,9 @@ class ToolResult:
     table_stale: bool = False
     # 그림 표 도구가 "이 표를 그렸다"고 알리는 표시(표 id). 코어는 그 턴의 마지막 표가 그려졌으면 글자로 다시 그리지 않는다.
     drew_table: str | None = None
+    # 코어가 채운다(도구는 쓰지 않는다): 바꾸는 도구(`mutates`)가 성공하며 입력으로 쓴 표 id. 그 표와 그 전에 만든 표는 "뺄 곡"·
+    # "넣을 곡"을 고르려고 만든 중간 표라 턴 끝에 글자로 붙이지 않는다(2026-11-29 실기: 폴더에서 뺀 곡 표가 통째로 붙었다).
+    consumed_tables: list[str] = field(default_factory=list)
     display_mode: Literal["required", "optional"] = "required"
     error: str | None = None
 

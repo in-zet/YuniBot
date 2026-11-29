@@ -285,6 +285,9 @@ async def test_add_favorites_adds_new_songs_in_one_write_and_skips_existing(skil
     assert result.data["count"] == 2 and result.data["titles"] == ["B", "C"] and result.data["already"] == 1
     assert net.favorites == [3, 42, 43]
     assert "1개는 이미 즐겨찾기에 있음" in result.display.content
+    # 실행 결과는 개수만 — 곡 이름은 확인 버튼(dry_run)에만(2026-11-29)
+    assert result.display.content.startswith("즐겨찾기에 2곡을 더했어.") and "B" not in result.display.content
+    assert result.display_mode == "optional"
 
 
 async def test_add_favorites_dry_run_reads_but_writes_nothing(skill: ModuleType) -> None:

@@ -134,4 +134,5 @@ async def test_remove_and_clear_favorites_go_by_title(skill: ModuleType) -> None
     cleared = await skill.clear_favorites(_ctx(net, _FakeSongdb(songs=songs)))
 
     assert removed.data["titles"] == ["A", "C"] and net.writes[0] == ["B"]
+    assert removed.display.content == "즐겨찾기에서 2곡을 뺐어." and removed.display_mode == "optional"
     assert cleared.data == {"count": 1} and net.writes[1] == [] and net.favorites == []

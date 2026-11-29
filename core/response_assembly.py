@@ -50,10 +50,13 @@ def assemble_response(result: AgentTurnResult) -> AssembledResponse:
     # 위반의 "증거"가 아니다) — 그래서 위반 게이트를 거치지 않고, 강제로 보여줄 것들보다
     # 먼저 온다.
     required = list(result.required_displays)
-    # 턴의 마지막 표 하나만 글자로 그린다. 그림 표로 이미 그렸으면 다시 그리지 않는다.
+    # 턴의 마지막 표 하나만 글자로 그린다. 그림 표로 이미 그렸거나, 바꾸는 도구가 입력으로 쓴 표(뺄 곡·넣을 곡을 고른
+    # 중간 표)면 붙이지 않는다 — 결과는 그 도구의 짧은 표시물과 유니의 말로 충분하다(2026-11-29 사용자 지적).
     table = result.last_table
     if (
-        table is not None and not omit_tables and result.last_table_id not in result.drawn_table_ids
+        table is not None and not omit_tables
+        and result.last_table_id not in result.drawn_table_ids
+        and result.last_table_id not in result.consumed_table_ids
     ):
         required.append(table_display(table, stale=result.last_table_stale))
     displays = required + optional
