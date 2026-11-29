@@ -45,6 +45,11 @@ def _tutorial_context(history: str) -> str:
 # 플레이어에게 다음 행동(동기화 등)을 권하지 않는다(2026-11-28 사용자 결정 "플레이어를 유도하지 마").
 _NO_NUDGE = ("동기화하고", "동기화하면", "동기화한 뒤", "다시 동기화", "동기화해")
 _CONST_TABLE = ("report_const_table",)
+# 앞 대화가 마이마이였던 채널(2026-11-29 실기 — 이 뒤의 새 요청을 마이마이로 짐작했다).
+_MAIMAI_TALK = (
+    "앞선 대화:\n플레이어: 마이마이 동기화\n유니: 마이마이 동기화 끝났어! 새로 친 기록은 없고, 레이팅은 11107 그대로야.\n"
+    "플레이어: 테토리스 리마 플카\n유니: テトリス(DX Re:MASTER) 플레이 횟수는 3번이야!"
+)
 _SEARCH = ("song_find_songs",)
 
 SCENARIOS: tuple[Scenario, ...] = (
@@ -414,6 +419,17 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         name="폴더/조건으로 빼기 짧게", question="연습 폴더에서 SS+ 못 한 곡 다 빼 줘",
         must_call=("folders_remove_from_folder",), must_not_say=(" → ", "뺀 곡", "되돌릴 수 없", "참고해"),
+    ),
+    # 앞 대화가 다른 게임이어도, 이번 메시지가 게임을 말하지 않은 새 요청이면 곡·폴더가 있는 게임으로 처리한다.
+    # 곡 별명은 그대로 넣는다 — 스스로 일본어·영어로 바꿔 곡 검색부터 하거나 난이도를 되묻지 않는다(2026-11-29 실기 "칼레이도").
+    Scenario(
+        name="곡/별명 그대로 마이 대화 뒤", question="칼레이도 기록 보여줘", context=_MAIMAI_TALK,
+        must_call=("report_record",), must_not_call=("song_find_songs",),
+        must_args=(("report_record", "chart", "칼레이도"),), must_not_say=("어느 난이도", "맞아?"),
+    ),
+    Scenario(
+        name="폴더/마이 대화 뒤 츄니 폴더", question="연습 폴더에서 SS+ 못 한 곡 다 빼 줘", context=_MAIMAI_TALK,
+        must_call=("folders_remove_from_folder",), must_not_say=("찾지 못", "확인 버튼", " → "),
     ),
     Scenario(
         name="업데이트/마이 신곡", question="마이마이 이번에 들어온 신곡 보여줘",

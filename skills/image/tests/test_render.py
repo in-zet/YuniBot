@@ -12,7 +12,15 @@ from typing import Any
 import pytest
 from PIL import Image, ImageDraw
 
-from core.tables import EMPTY_CELL, Cell, TableBuilder, TableError, WorkTable, cell
+from core.tables import (
+    EMPTY_CELL,
+    Cell,
+    Column,
+    TableBuilder,
+    TableError,
+    WorkTable,
+    cell,
+)
 from services.game import table_columns as tc
 
 _RENDER_PY = Path(__file__).parent.parent / "render.py"
@@ -871,6 +879,26 @@ def test_card_extra_ellipsizes_a_long_value_but_not_the_label() -> None:
 
     label, value = spy.texts
     assert label == "작곡가 " and value.endswith("…") and len(value) < 20
+
+
+def test_card_draws_the_version_without_its_label_and_play_count_as_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """2026-11-29 사용자 요청: 카드에서 "플레이 횟수"가 "플레이 …"로, "버전 X-VERSE"의 버전명이 잘렸다."""
+    labels: list[str] = []
+    monkeypatch.setattr(render, "_draw_card_extra", lambda _draw, _span, label, _value, _size: labels.append(label))
+
+    render.render_pages(_extras_table((tc.VERSION, _NOTES)), layout="card", jackets={})
+
+    assert labels[:2] == ["", _NOTES]
+    play_count = Column(name="플레이 횟수", label="플레이 횟수", value_type="number", short_label="카운트")
+    assert render._short_label(play_count) == "카운트"
+
+
+def test_card_extra_without_a_label_draws_only_the_value() -> None:
+    spy = _Spy()
+
+    render._draw_card_extra(spy, (14, 192, 0), "", "X-VERSE", 14)  # type: ignore[arg-type]
+
+    assert spy.texts == ["", "X-VERSE"]
 
 
 def test_hidden_difficulty_and_lamp_are_not_drawn(monkeypatch: pytest.MonkeyPatch) -> None:

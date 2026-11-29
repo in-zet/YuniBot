@@ -38,6 +38,23 @@ class ExecutionOutcome:
     preview: ToolResult | None = None
     # 입력 표 중 하나라도 옛 값(동기화 전)이었다 — 결과 표도 옛 값으로 보관해야 한다.
     stale_input: bool = False
+    # 이 게임에서 못 푼 표준 인자(인자, 원문). 실행기가 다른 게임에서 다시 풀어 볼 때 쓴다.
+    unresolved: tuple[ArgSpec, Any] | None = None
+
+
+@dataclass(slots=True)
+class _GameChoice:
+    """한 번의 실행에서 고른 게임과, 그 게임이 짐작인지(이번 메시지에 게임 이름이 없고 표에서 온 것도 아님)."""
+
+    game: str | None = None
+    guessed: bool = False
+
+
+def _add_game_note(result: ToolResult, note: str) -> None:
+    """게임을 바꿔 처리한 사정을 결과 `data["game_note"]`와 표시물 끝에 붙인다(규칙: 유니가 한 줄로 알린다)."""
+    result.data = {**result.data, "game_note": note}
+    if result.display is not None and result.display.content:
+        result.display.content = f"{result.display.content}\n({note})"
 
 
 def _bulk_count(preview: ToolResult) -> int:
@@ -52,6 +69,8 @@ class _PendingConfirm:
     resolved_args: dict[str, Any]
     requester_id: str  # 확인을 요청한 플레이어. 이 사람만 확인/취소할 수 있다.
     created_at: float
+    # 다른 게임으로 넘어가 실행할 때의 안내(`game_note`). 확인 뒤 결과에 붙인다.
+    game_note: str | None = None
 
 
 # 확인 버튼(ConfirmView)은 120초 뒤 사라진다 — 그 뒤에도 남은 대기 요청은 치운다(눌리지 않은 요청이 쌓이지 않게).
@@ -84,6 +103,8 @@ class ToolExecutor:
         preferred_game: Callable[[str], Awaitable[str | None]] | None = None,
         game_services: Mapping[str, Mapping[str, object]] | None = None,
         skill_games: Mapping[str, Sequence[str]] | None = None,
+        game_named: Callable[[str, str], bool] | None = None,
+        game_label: Callable[[str], str] | None = None,
     ) -> None:
         self._resolvers = resolvers
         self._tag_provider = tag_provider
@@ -102,6 +123,9 @@ class ToolExecutor:
         self._game_services = game_services or {}
         # 스킬 이름 → manifest games. 빈 목록(또는 없음)이면 게임과 무관한 스킬이다.
         self._skill_games = skill_games or {}
+        # (글, 게임) → 그 글에 게임 이름(별칭 포함)이 있는지. 게임이 짐작인지 가리는 데 쓴다. 없으면 말한 게임은 늘 확실하다.
+        self._game_named = game_named
+        self._game_label = game_label or (lambda game: game)
         self._pending: dict[str, _PendingConfirm] = {}
 
     @property
@@ -188,7 +212,78 @@ class ToolExecutor:
         식으로 요구가 약해져 버린다(예: 스킬이 tags_any=[A,B], 도구가
         tags_any=[C,D]일 때 플레이어가 A만 가져도 통과해 버리는 것은 잘못이다.
         (A 또는 B)와 (C 또는 D)를 모두 만족해야 한다).
+
+        게임이 짐작이면(이번 메시지에 게임 이름이 없고 표에서 온 것도 아님) 그 게임에 곡·채보·폴더가 없을 때 그것이 있는
+        다른 게임 **하나**로 다시 실행하고 `game_note`를 붙인다(2026-11-29 실기: 앞 대화가 마이마이라 츄니즘에만 있는
+        폴더·곡을 마이마이에서 찾다 실패). 두 게임 이상에 있으면 넘어가지 않는다.
         """
+        choice = _GameChoice()
+        outcome = await self._invoke_once(
+            spec, ctx, raw_args, skill_tags=skill_tags, skill_tags_any=skill_tags_any, skill_name=skill_name,
+            turn_table_ids=turn_table_ids, choice=choice,
+        )
+        other = await self._other_game(spec, ctx, outcome, choice, skill_name)
+        if other is None or choice.game is None:
+            return outcome
+        retried = await self._invoke_once(
+            spec, ctx, {**raw_args, "game": other}, skill_tags=skill_tags, skill_tags_any=skill_tags_any,
+            skill_name=skill_name, turn_table_ids=turn_table_ids, choice=_GameChoice(),
+        )
+        note = f"{self._game_label(choice.game)}에는 없어서 {self._game_label(other)} 기준으로 처리했다"
+        logger.info("tool '%s': %s", spec.name, note)
+        if retried.result is not None and retried.result.error is not None:
+            # 그 게임에서도 막히면(기록 없음 등) 그 게임의 사정을 그대로 준다 — 찾는 것은 그 게임에 있다.
+            retried.result.error = f"{retried.result.error} ({note})"
+            return retried
+        if retried.needs_confirm and retried.confirm_token in self._pending:
+            self._pending[retried.confirm_token].game_note = note
+        if retried.preview is not None:
+            _add_game_note(retried.preview, note)
+        if retried.result is not None:
+            _add_game_note(retried.result, note)
+        return retried
+
+    async def _other_game(
+        self, spec: ToolSpec | SlashOnlySpec, ctx: ToolContext, outcome: ExecutionOutcome, choice: _GameChoice,
+        skill_name: str | None,
+    ) -> str | None:
+        """짐작한 게임에서 못 찾은 것(표준 인자 원문, 또는 도구가 알려 준 `found_in_games`)이 있는 다른 게임이 딱 하나면 그 게임."""
+        if not choice.guessed or choice.game is None:
+            return None
+        games = [g for g in (self._games_of(spec, skill_name) or tuple(self._game_services)) if g != choice.game]
+        found: list[str] = []
+        if outcome.unresolved is not None:
+            arg, raw = outcome.unresolved
+            resolver_type = arg.ref_item or arg.py_type
+            if not self._resolvers.is_registered(resolver_type):
+                return None
+            resolver = self._resolvers.get(resolver_type)
+            for game in games:
+                try:
+                    await resolver.resolve(raw, self._with_game(ctx, game))
+                except ResolutionError:
+                    continue
+                except Exception:
+                    # 그 게임의 해석기가 없거나 고장 — 그 게임은 후보가 아니다(원래 오류는 원래 게임의 것을 그대로 둔다).
+                    logger.warning("resolving %r in %s failed unexpectedly", raw, game, exc_info=True)
+                    continue
+                found.append(game)
+        elif outcome.result is not None and outcome.result.error is not None:
+            found = [g for g in outcome.result.found_in_games if g in games]
+        return found[0] if len(found) == 1 else None
+
+    async def _invoke_once(
+        self,
+        spec: ToolSpec | SlashOnlySpec,
+        ctx: ToolContext,
+        raw_args: dict[str, Any],
+        *,
+        skill_tags: list[str] | None,
+        skill_tags_any: list[str] | None,
+        skill_name: str | None,
+        turn_table_ids: Collection[str],
+        choice: _GameChoice,
+    ) -> ExecutionOutcome:
         if (
             skill_name is not None
             and ctx.guild_id is not None
@@ -222,12 +317,25 @@ class ToolExecutor:
             # 도구가 `game` 인자를 받으면 사용자가 말한 게임이다. 없으면 받은 표의 게임 → 주 게임 → 기본 게임이다.
             requested = raw_args.get("game")
             try:
-                preferred = self._table_game(spec, schema.args, ctx, raw_args, turn_table_ids, table_args)
+                table_game = self._table_game(spec, schema.args, ctx, raw_args, turn_table_ids, table_args)
+                preferred = table_game
                 if preferred is None and self._preferred_game is not None:
                     preferred = await self._preferred_game(ctx.player_id)
                 game = self._game_chooser(requested if isinstance(requested, str) else None, preferred)
             except UserFacingError as exc:
                 return ExecutionOutcome(result=ToolResult(error=str(exc)))
+            choice.game = game
+            if requested:
+                # 모델이 넣은 게임이 이번 메시지에 없으면 앞 대화에서 짐작한 것이다(메시지를 모르면 확실한 것으로 본다).
+                choice.guessed = bool(ctx.request_text) and self._game_named is not None and not self._game_named(
+                    ctx.request_text, game
+                )
+            else:
+                choice.guessed = table_game is None
+            if table_game is not None and requested and choice.guessed and game != table_game:
+                # 받은 표는 자기 게임을 안다 — 짐작한 게임보다 표의 게임이 맞다(2026-11-29 실기: 츄니즘 폴더 표에 game=마이마이로
+                # 점수를 붙여 전부 "기록 없음"이 됐다). 이번 메시지에서 말한 게임이면 그대로 둔다.
+                game, choice.game, choice.guessed = table_game, table_game, False
             games = self._games_of(spec, skill_name)
             if games and game not in games:
                 if requested:
@@ -284,7 +392,7 @@ class ToolExecutor:
                 try:
                     resolved[arg.name] = await resolver.resolve(raw_value, ctx)
                 except ResolutionError as exc:
-                    return ExecutionOutcome(result=ToolResult(error=str(exc)))
+                    return ExecutionOutcome(result=ToolResult(error=str(exc)), unresolved=(arg, raw_value))
                 except Exception as exc:
                     logger.exception(
                         "resolver for %s raised unexpectedly (tool '%s', arg '%s')",
@@ -314,9 +422,7 @@ class ToolExecutor:
 
         result = await self._call(spec, ctx, resolved)
         if fallback_note is not None and result.error is None:
-            result.data = {**result.data, "game_note": fallback_note}
-            if result.display is not None and result.display.content:
-                result.display.content = f"{result.display.content}\n({fallback_note})"
+            _add_game_note(result, fallback_note)
         return ExecutionOutcome(result=result, stale_input=stale_input)
 
     async def _resolve_ref_list(
@@ -333,7 +439,7 @@ class ToolExecutor:
             try:
                 values.append(await resolver.resolve(raw, ctx))
             except ResolutionError as exc:
-                return ExecutionOutcome(result=ToolResult(error=f"'{raw}': {exc}"))
+                return ExecutionOutcome(result=ToolResult(error=f"'{raw}': {exc}"), unresolved=(arg, raw))
             except Exception as exc:
                 logger.exception(
                     "resolver for %s raised unexpectedly (tool '%s', arg '%s')",
@@ -384,7 +490,10 @@ class ToolExecutor:
         del self._pending[confirm_token]
         if not confirmed:
             return ToolResult(error="취소했어")
-        return await self._call(pending.spec, pending.ctx, pending.resolved_args)
+        result = await self._call(pending.spec, pending.ctx, pending.resolved_args)
+        if pending.game_note is not None and result.error is None:
+            _add_game_note(result, pending.game_note)
+        return result
 
     def _table_game(
         self,

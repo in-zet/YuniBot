@@ -52,6 +52,8 @@ class ToolContext:
     channel_id: str | None = None
     # 이 호출이 다루는 게임. 실행기가 도구를 부르기 전에 정한다(services/game/registry.py의 choose_game).
     game: str = DEFAULT_GAME
+    # 이 요청의 사용자 메시지(멘션이면 이번 메시지). 실행기가 게임 이름을 말했는지 볼 때 쓴다. 모르면 빈 글.
+    request_text: str = ""
     # 게임 이름 → 그 게임의 서비스(스킬이 선언한 이름만 바뀐다). `for_game`이 쓴다.
     game_services: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
 
@@ -127,6 +129,8 @@ class ToolResult:
     # 코어가 채운다(도구는 쓰지 않는다): 바꾸는 도구(`mutates`)가 성공하며 입력으로 쓴 표 id. 그 표와 그 전에 만든 표는 "뺄 곡"·
     # "넣을 곡"을 고르려고 만든 중간 표라 턴 끝에 글자로 붙이지 않는다(2026-11-29 실기: 폴더에서 뺀 곡 표가 통째로 붙었다).
     consumed_tables: list[str] = field(default_factory=list)
+    # 도구가 채운다: 찾는 것(폴더 등)이 이 게임엔 없고 이 게임들에 있다. 게임을 짐작했으면 실행기가 그 게임 하나로 다시 해 본다.
+    found_in_games: list[str] = field(default_factory=list)
     display_mode: Literal["required", "optional"] = "required"
     error: str | None = None
 

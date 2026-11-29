@@ -202,3 +202,21 @@ async def test_highest_picks_one_top_const_chart_across_chart_types(songdb) -> N
     # Both: STD MAS 12.6 · DX MAS 13.7 · DX REM 14.2 → DX REM. 宴 곡은 상수를 몰라 빠진다.
     assert _rows(expanded.table) == [("Both", "DX", "REM")]
     assert _rows(filtered.table) == [("Both", "DX", "MAS")]
+
+
+async def test_find_songs_title_only_in_another_game_says_where_it_is(songdb: MaimaiSongDbService) -> None:
+    """2026-11-29 실기: 앞 대화가 마이마이라 츄니즘 곡("칼레이도")을 마이마이에서 찾아 0곡이었다 — 있는 게임을 알려
+    실행기가(게임을 짐작했으면) 그 게임으로 다시 찾게 한다."""
+    from services.chunithm.songdb import SongDbService
+
+    skill = _load_skill()
+    chuni = SongDbService()
+    ctx = _ctx(songdb)
+    ctx.game_services = {"maimai": {"songdb": songdb}, "chunithm": {"songdb": chuni}}
+
+    result = await skill.find_songs(ctx, title="칼레이도")
+    filtered = await skill.find_songs(ctx, title="Fresh", min_const=1.0, max_const=1.0)
+
+    assert result.error is not None and "CHUNITHM에 있어" in result.error
+    assert result.found_in_games == ["chunithm"]
+    assert filtered.error is None and filtered.data["count"] == 0  # 이 게임에 그 곡이 있으면 다른 게임을 말하지 않는다

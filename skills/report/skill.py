@@ -656,7 +656,7 @@ async def add_play_counts(
         return {_PLAY_COUNT: cell(n, f"{n}회")}
 
     extended = extend_table(
-        table, [Column(name=_PLAY_COUNT, label=_PLAY_COUNT, value_type="number")], cells_for,
+        table, [Column(name=_PLAY_COUNT, label=_PLAY_COUNT, value_type="number", short_label="카운트")], cells_for,
         # 기준 시점(마지막 동기화)은 `data.as_of`에만 둔다 — 표 머리에 적으면 모델이 답마다 따라 말했다(2026-11-28).
         steps=[f"플레이 횟수({_profile(ctx).play_count_scope})" if _profile(ctx).play_count_scope else "플레이 횟수"],
     )

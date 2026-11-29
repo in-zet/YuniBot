@@ -1,6 +1,7 @@
 # skills/song/skill.py
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Sequence
 from dataclasses import replace
 from types import MappingProxyType
@@ -9,6 +10,7 @@ from typing import Annotated, Any
 from core.decorators import tool
 from core.events import Section
 from core.fuzzy import similar_names
+from core.resolvers import ResolutionError
 from core.tables import (
     Cell,
     Column,
@@ -192,6 +194,21 @@ async def find_linked_verse(
     return ToolResult(data={"count": len(hits), "songs": len({h.song.title for h in hits})}, table=builder.build())
 
 
+async def _games_with_title(ctx: ToolContext, title: str) -> list[str]:
+    """이 게임 말고 곡명 글자(또는 곡 별명)에 맞는 곡이 있는 게임."""
+    found: list[str] = []
+    for game in ctx.game_services:
+        if game == ctx.game:
+            continue
+        other = ctx.for_game(game)
+        matches: list[str] = []
+        with contextlib.suppress(ResolutionError):
+            matches.append((await other.songdb.resolve(title, other)).title)
+        if other.songdb.find_songs(title=title, title_matches=matches):
+            found.append(game)
+    return found
+
+
 @tool()
 async def find_songs(
     ctx: ToolContext,
@@ -219,8 +236,8 @@ async def find_songs(
     version은 곡 DB의 버전 이름(VERSE, X-VERSE, X-VERSE-X 등)이어야 하고, 버전만 주고 난이도를 안 주면 그 버전의
     모든 채보다. Linked VERSE(링버) 같은 해금 시스템·모드 이름은 version에 넣지 않는다.
     title은 곡명에 들어 있는 글자(부분 일치), exclude_title은 곡명에 없어야 하는 글자다. 둘 다 전각·반각, 대소문자, 공백, 가운뎃점(・) 차이를
-    무시한다. 곡 DB의 제목은 원제(일본어·영어)라서 한글로는 안 맞는다 — 한글로 들은 이름은 아는 원제 글자로 바꿔 준다("플랑드르"면 "フランドール").
-    "최종귀축" 같은 한글 표기는 "最終鬼畜"처럼 한자로 바꿔 준다. 못 바꾸겠으면 되묻기 전에 아는 글자로 먼저 찾아 본다.
+    무시한다. 한글로 들은 곡 이름은 먼저 들은 그대로 넣는다 — 곡 별명("칼레이도" 등)이면 그 곡이 나온다. 그대로 넣어 0곡일 때만
+    원제 글자로 바꿔 다시 찾는다("플랑드르"면 "フランドール", "최종귀축"이면 "最終鬼畜").
     "마스터나 울티마"처럼 난이도를 둘 말했으면 difficulty와 other_difficulty에 하나씩 준다(둘 중 어느 쪽이든 맞는 채보).
     난이도가 셋 이상이거나 "익스퍼트 이상", "마스터까지"처럼 범위면 min_difficulty/max_difficulty를 준다(BASIC<ADVANCED<EXPERT<MASTER<ULTIMA).
     조건을 하나도 안 줬으면 범위가 너무 넓으니 바로 에러를 돌려주고, 조건을 더 물어본다.
@@ -237,12 +254,17 @@ async def find_songs(
 
     codes = [code for code in (tc.difficulty_code(difficulty), tc.difficulty_code(other_difficulty)) if code is not None]
     low, high = tc.difficulty_code(min_difficulty), tc.difficulty_code(max_difficulty)
+    # 곡명 글자가 곡 이름(정식 제목·별칭·서버 별칭)으로 바로 풀리면 그 곡도 맞는 곡이다 — 한글 별칭은 제목 글자에 없다.
+    title_matches: list[str] = []
+    if title is not None:
+        with contextlib.suppress(ResolutionError):
+            title_matches.append((await ctx.songdb.resolve(title, ctx)).title)
     try:
         hits = ctx.songdb.find_songs(
             min_const=min_const, max_const=max_const, level=level, version=version,
             difficulty=codes or None, min_difficulty=low, max_difficulty=high,
             min_note_count=min_note_count, max_note_count=max_note_count, new_only=new_only,
-            title=title, exclude_title=exclude_title, pack=pack,
+            title=title, exclude_title=exclude_title, pack=pack, title_matches=title_matches,
         )
     except ValueError as exc:
         return ToolResult(error=str(exc))
@@ -250,6 +272,13 @@ async def find_songs(
         versions = profile_for(ctx.game).version_order
         if version is not None and version not in versions:
             return ToolResult(error=f"'{version}'은 곡 DB의 버전 이름이 아니야. 버전 이름: {', '.join(versions)}")
+        title_here = title is not None and bool(ctx.songdb.find_songs(title=title, title_matches=title_matches))
+        if title is not None and not title_here and (elsewhere := await _games_with_title(ctx, title)):
+            # 게임을 짐작했으면 실행기가 그 게임 하나로 다시 찾는다(2026-11-29 실기: 앞 대화가 마이마이라 츄니즘 곡을 마이마이에서 찾았다).
+            where = ", ".join(profile_for(game).label for game in elsewhere)
+            return ToolResult(
+                error=f"{profile_for(ctx.game).label}에는 '{title}'에 맞는 곡이 없어. {where}에 있어.", found_in_games=elsewhere,
+            )
         return _none_found()
     conditions = [
         tc.const_range_text(min_const, max_const),

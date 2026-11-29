@@ -263,6 +263,8 @@ class AgentLoop:
             scheduler=ctx.scheduler,
             tables=ctx.tables,
             channel_id=ctx.channel_id,
+            # 실행기가 "이번 메시지에 게임 이름이 있나"를 볼 글(멘션이면 이번 메시지만, 앞 대화는 빼고).
+            request_text=user_text if trigger_text is None else trigger_text,
         )
 
         prompt_context_snippets = [date_line, *prompt_context_snippets, *await self._skill_prompt_snippets(ctx)]
@@ -540,6 +542,7 @@ class AgentLoop:
                 scheduler=ctx.scheduler,
                 tables=self._executor.tables,
                 channel_id=ctx.channel_id,
+                request_text=ctx.request_text,
             )
 
         declared = set(declared_services)
@@ -560,6 +563,7 @@ class AgentLoop:
             scheduler=self._executor.scheduler if "scheduler" in declared else None,
             tables=self._executor.tables if "tables" in declared else None,
             channel_id=ctx.channel_id,
+            request_text=ctx.request_text,
         )
 
 

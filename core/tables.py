@@ -35,6 +35,9 @@ class Column:
     # 글 칸이 가진 순서(작은 쪽부터 나열한 값 목록, 예: 수록 버전의 출시순). 있으면 정렬·묶기·크기 비교(<, >=…)가
     # 글자 순서가 아니라 이 목록의 위치를 따른다. 원래 값은 그대로 글이라 ==·contains도 그대로 된다.
     order: tuple[str, ...] = ()
+    # 좁은 자리(그림 카드의 칸 이름·목록 머리)에서 쓰는 짧은 이름. 비면 `label`이다. 거르기·모델은 `label`을 그대로 쓴다
+    # (2026-11-29 사용자 요청: 그림에서 "플레이 횟수"가 "플레이 …"로 잘렸다 → "카운트").
+    short_label: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -914,6 +917,7 @@ class TableBuilder:
         hidden_in_text: bool = False,
         bare: bool = False,
         order: Sequence[str] = (),
+        short_label: str = "",
     ) -> Self:
         if value_type not in VALUE_TYPES:
             raise TableError(f"칸 값 종류가 틀렸다: {value_type}")
@@ -931,6 +935,7 @@ class TableBuilder:
                 hidden_in_text=hidden_in_text,
                 bare=bare,
                 order=tuple(order),
+                short_label=short_label,
             )
         )
         return self

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from core.text_match import text_contains
 from core.tool_types import DEFAULT_GAME, UserFacingError
 from services.arcaea.profile import ARCAEA
 from services.chunithm.profile import CHUNITHM
@@ -38,6 +39,20 @@ def resolve_game_name(raw: str) -> str:
         if text in {profile.game, profile.label.lower(), *profile.aliases}:
             return profile.game
     raise UnknownGameError(raw.strip())
+
+
+def game_named_in(text: str, game: str) -> bool:
+    """text에 그 게임의 이름(등록 이름·표시 이름·별칭)이 들어 있는지(띄어쓰기·대소문자를 가리지 않는다)."""
+    profile = GAME_PROFILES.get(game)
+    if profile is None:
+        return False
+    return any(text_contains(text, name) for name in (profile.game, profile.label, *profile.aliases) if name)
+
+
+def game_label(game: str) -> str:
+    """게임의 표시 이름. 모르는 게임이면 그대로."""
+    profile = GAME_PROFILES.get(game)
+    return profile.label if profile is not None else game
 
 
 class GameResolver:

@@ -984,3 +984,152 @@ async def test_unpressed_confirmations_expire(monkeypatch: pytest.MonkeyPatch) -
     assert stale.error is not None and "만료" in stale.error
     fresh = await executor.confirm(second.confirm_token, confirmed=True, player_id="p1")
     assert fresh.error is None
+
+
+# ---------------------------------------------------------------- 짐작한 게임에 없으면 그것이 있는 게임 하나로 (2026-11-29)
+
+
+class _SongsByGame:
+    """게임마다 아는 곡이 다른 채보 해석기."""
+
+    def __init__(self, songs: dict[str, set[str]]) -> None:
+        self._songs = songs
+
+    async def resolve(self, raw: str, ctx: ToolContext) -> str:
+        if raw in self._songs.get(ctx.game, set()):
+            return f"{ctx.game}:{raw}"
+        raise ResolutionError(message="찾지 못함")
+
+
+@tool(slash="게임별기록")
+async def game_lookup(ctx: ToolContext, chart: ChartRef, game: str | None = None) -> ToolResult:
+    """채보를 받아 게임과 함께 돌려준다."""
+    from core.tool_types import Display
+
+    return ToolResult(data={"game": ctx.game, "chart": chart}, display=Display(content="결과"))
+
+
+def _games_executor(songs: dict[str, set[str]]) -> ToolExecutor:
+    resolvers = ResolverRegistry()
+    resolvers.register(ChartRef, _SongsByGame(songs))
+    names = {"chunithm": ("츄니즘", "츄니"), "maimai": ("마이마이", "마이"), "arcaea": ("아르케아",)}
+    return ToolExecutor(
+        resolvers=resolvers, tag_provider=InMemoryTagProvider(), tag_definitions={},
+        game_chooser=lambda requested, preferred: (
+            {"마이마이": "maimai", "츄니즘": "chunithm"}.get(requested, requested) if requested else preferred or "maimai"
+        ),
+        game_services={"chunithm": {}, "maimai": {}, "arcaea": {}},
+        game_named=lambda text, game: any(name in text for name in names[game]),
+        game_label={"chunithm": "츄니즘", "maimai": "마이마이", "arcaea": "아르케아"}.get,  # pyright: ignore[reportArgumentType]
+    )
+
+
+def _game_ctx(text: str) -> ToolContext:
+    return ToolContext(player_id="p1", tags=frozenset(), services={}, request_text=text)
+
+
+_GAME_LOOKUP = game_lookup.__yuni_tool__  # pyright: ignore[reportFunctionMemberAccess]
+
+
+@pytest.mark.asyncio
+async def test_a_guessed_game_moves_to_the_one_game_that_has_the_song() -> None:
+    """앞 대화가 마이마이라 모델이 game=마이마이를 넣었지만 이번 메시지엔 게임이 없고 곡은 츄니즘에만 있다."""
+    executor = _games_executor({"chunithm": {"칼레이도"}, "maimai": {"テトリス"}})
+
+    outcome = await executor.invoke(_GAME_LOOKUP, _game_ctx("칼레이도 기록"), {"chart": "칼레이도", "game": "마이마이"})
+
+    assert outcome.result is not None and outcome.result.error is None
+    assert outcome.result.data["game"] == "chunithm" and outcome.result.data["chart"] == "chunithm:칼레이도"
+    assert outcome.result.data["game_note"] == "마이마이에는 없어서 츄니즘 기준으로 처리했다"
+    assert outcome.result.display is not None and outcome.result.display.content.endswith("(마이마이에는 없어서 츄니즘 기준으로 처리했다)")
+
+
+@pytest.mark.asyncio
+async def test_the_main_game_default_also_moves_when_the_song_is_elsewhere() -> None:
+    executor = _games_executor({"chunithm": {"칼레이도"}})
+
+    outcome = await executor.invoke(_GAME_LOOKUP, _game_ctx("칼레이도 기록"), {"chart": "칼레이도"})
+
+    assert outcome.result is not None and outcome.result.data["game"] == "chunithm"
+
+
+@pytest.mark.asyncio
+async def test_a_game_said_in_this_message_never_moves() -> None:
+    executor = _games_executor({"chunithm": {"칼레이도"}})
+
+    outcome = await executor.invoke(_GAME_LOOKUP, _game_ctx("마이마이 칼레이도 기록"), {"chart": "칼레이도", "game": "마이마이"})
+
+    assert outcome.result is not None and outcome.result.error == "찾지 못함"
+
+
+@pytest.mark.asyncio
+async def test_a_song_in_two_other_games_does_not_move() -> None:
+    executor = _games_executor({"chunithm": {"같은곡"}, "arcaea": {"같은곡"}})
+
+    outcome = await executor.invoke(_GAME_LOOKUP, _game_ctx("같은곡 기록"), {"chart": "같은곡", "game": "마이마이"})
+
+    assert outcome.result is not None and outcome.result.error == "찾지 못함"
+
+
+@tool(slash="폴더보기")
+async def folder_like(ctx: ToolContext, name: str, game: str | None = None) -> ToolResult:
+    """폴더가 츄니즘에만 있다고 알리는 도구."""
+    if ctx.game == "chunithm":
+        return ToolResult(data={"game": ctx.game, "name": name})
+    return ToolResult(error="폴더를 찾지 못했어.", found_in_games=["chunithm"])
+
+
+@pytest.mark.asyncio
+async def test_a_tool_that_knows_where_the_thing_is_moves_a_guessed_game() -> None:
+    executor = _games_executor({})
+    spec = folder_like.__yuni_tool__  # pyright: ignore[reportFunctionMemberAccess]
+
+    guessed = await executor.invoke(spec, _game_ctx("오스스메 폴더 보여줘"), {"name": "오스스메", "game": "마이마이"})
+    said = await executor.invoke(spec, _game_ctx("마이마이 오스스메 폴더"), {"name": "오스스메", "game": "마이마이"})
+
+    assert guessed.result is not None and guessed.result.data["game"] == "chunithm"
+    assert said.result is not None and said.result.error == "폴더를 찾지 못했어."
+
+
+@tool(slash="기록없음")
+async def no_record_there(ctx: ToolContext, chart: ChartRef, game: str | None = None) -> ToolResult:
+    """채보는 풀리지만 기록이 없다."""
+    return ToolResult(error="기록이 없어.")
+
+
+@pytest.mark.asyncio
+async def test_a_moved_call_that_still_fails_reports_the_other_games_error_with_the_note() -> None:
+    executor = _games_executor({"chunithm": {"칼레이도"}})
+    spec = no_record_there.__yuni_tool__  # pyright: ignore[reportFunctionMemberAccess]
+
+    outcome = await executor.invoke(spec, _game_ctx("칼레이도 기록"), {"chart": "칼레이도", "game": "마이마이"})
+
+    assert outcome.result is not None
+    assert outcome.result.error == "기록이 없어. (마이마이에는 없어서 츄니즘 기준으로 처리했다)"
+
+
+@tool(slash="표게임")
+async def table_tool(ctx: ToolContext, table: TableRef, game: str | None = None) -> ToolResult:
+    """받은 표의 게임과 실행 게임을 돌려준다."""
+    return ToolResult(data={"game": ctx.game})
+
+
+@pytest.mark.asyncio
+async def test_a_tables_game_beats_a_guessed_game_but_not_a_said_one() -> None:
+    """2026-11-29 실기: 츄니즘 폴더 표에 모델이 game=마이마이를 넣어 점수가 전부 "기록 없음"이었다."""
+    store = TableStore()
+    builder = TableBuilder().column("song", "곡")
+    builder.row(RowRef("chunithm.chart", "k"), {"song": cell("곡")})
+    table_id = store.put("p1", "c1", builder.build(), game="chunithm")
+    executor = _games_executor({})
+    executor._tables = store  # pyright: ignore[reportPrivateUsage]
+    spec = table_tool.__yuni_tool__  # pyright: ignore[reportFunctionMemberAccess]
+
+    def ctx(text: str) -> ToolContext:
+        return ToolContext(player_id="p1", tags=frozenset(), services={}, channel_id="c1", request_text=text)
+
+    guessed = await executor.invoke(spec, ctx("이 표에 점수 붙여 줘"), {"table": table_id, "game": "마이마이"})
+    said = await executor.invoke(spec, ctx("이 표에 마이마이 점수 붙여 줘"), {"table": table_id, "game": "마이마이"})
+
+    assert guessed.result is not None and guessed.result.data == {"game": "chunithm"}
+    assert said.result is not None and said.result.data == {"game": "maimai"}

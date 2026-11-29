@@ -212,6 +212,9 @@ async def seed_fixture(
         _fixture_play(hit.song.title, hit.chart.difficulty, _FIXTURE_SCORES[i % len(_FIXTURE_SCORES)])
         for i, hit in enumerate(hits[::2])
     ]
+    # 곡 별명 시나리오("칼레이도" → Kaleidoscope)가 기록을 찾게 — 운영에서 그 곡을 친 플레이어의 요청이었다(2026-11-29).
+    if not any(play.song_title == "Kaleidoscope" and play.difficulty == "MAS" for play in plays):
+        plays.append(_fixture_play("Kaleidoscope", "MAS", 1_006_116))
     ctx = ToolContext(player_id=player_id, tags=tags, services={}, event_bus=executor.event_bus)
     await records.save_sync(player_id, SyncSnapshot(profile=ProfileSnapshot(username="EVAL"), all_plays=plays), ctx)
     # SSS 아래 마스터 여섯 개 — "연습 폴더 랭크 분포"·"연습 폴더 SSS 목표"가 고를 거리가 있게.

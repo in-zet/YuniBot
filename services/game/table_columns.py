@@ -120,7 +120,8 @@ def _columns_of(game: str) -> dict[str, Column]:
         LEVEL: Column(name=LEVEL, label=LEVEL),
         CONST: Column(name=CONST, label=CONST, value_type="number"),
         NOTE_COUNT: Column(name=NOTE_COUNT, label=NOTE_COUNT, value_type="number"),
-        VERSION: Column(name=VERSION, label=VERSION, order=profile.version_order),
+        # 이름 없이 버전명만 적는다(2026-11-29 사용자 요청: 그림 카드에서 "버전 "이 자리를 먹어 버전명이 잘렸다).
+        VERSION: Column(name=VERSION, label=VERSION, bare=True, order=profile.version_order),
         PACK: Column(name=PACK, label=PACK),
         ARTIST: Column(name=ARTIST, label=ARTIST),
         FRAME: Column(name=FRAME, label=FRAME),
@@ -165,6 +166,7 @@ def add_columns(
     for column in common_columns(*names, hidden_in_text=hidden_in_text, game=game):
         builder.column(
             column.name, column.label, column.value_type, hidden_in_text=column.hidden_in_text, bare=column.bare, order=column.order,
+            short_label=column.short_label,
         )
     return builder
 

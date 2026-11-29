@@ -70,7 +70,12 @@ from services.game.builder import (
     register_resolvers,
 )
 from services.game.image_cache import ImageCache
-from services.game.registry import choose_game, resolve_game_name
+from services.game.registry import (
+    choose_game,
+    game_label,
+    game_named_in,
+    resolve_game_name,
+)
 from services.game.table_columns import PARTIAL_ROW_HINTS
 
 logger = logging.getLogger(__name__)
@@ -545,6 +550,8 @@ async def build_client(config: CoreConfig) -> tuple[YuniClient, SkillRegistry, T
         preferred_game=_main_game_of(players),
         game_services={game: bundle.skill_services() for game, bundle in all_games.items()},
         skill_games={skill.manifest.name: tuple(skill.manifest.games) for skill in registry.enabled_skills()},
+        game_named=game_named_in,
+        game_label=game_label,
     )
     # services는 이 시점에 아직 notify/yuni/usage/http가 없지만, 같은 dict 객체를 그대로
     # 들고 있는다 — build_client()가 뒤에서 그 dict를 더 채우면(아래) EventBus도 같은

@@ -940,14 +940,14 @@ def _card_value_size() -> int:
 
 
 def _short_label(column: Column) -> str:
-    return _SHORT_LABELS.get(column.name, column.label)
+    return column.short_label or _SHORT_LABELS.get(column.name, column.label)
 
 
 def _draw_card_extra(draw: ImageDraw.ImageDraw, span: tuple[int, int, int], label: str, value: str, size: int) -> None:
     """범용 칸 한 줄: 왼쪽에 `라벨`(회색), 이어서 `값`(흰색 굵게). 넘치면 값 끝을 `…`로 줄인다(라벨은 폭 절반까지)."""
     left, right, y = span
     label_font, value_font = _font(size, False), _font(size, True)
-    prefix = _ellipsize(label_font, label, (right - left) // 2) + " "
+    prefix = _ellipsize(label_font, label, (right - left) // 2) + " " if label else ""
     prefix_w = _width(label_font, prefix)
     draw.text((left, y), prefix, font=label_font, fill=_CARD_SUBTEXT)
     draw.text((left + prefix_w, y), _ellipsize(value_font, value or _EXTRA_EMPTY, right - left - prefix_w), font=value_font, fill=_TEXT)
@@ -1009,7 +1009,9 @@ def _draw_card(
             draw.text((right - _width(font, rank_text), cy), rank_text, font=font, fill=_rank_color(rank_text))
         cy += _INFO_LINE
     for column in lines.shown.extras:
-        _draw_card_extra(draw, (left, right, cy), _short_label(column), row.cell(column.name).text, value_size)
+        # 이름 없이 값만 적는 칸(버전)은 카드에서도 값만 — 칸 이름이 자리를 먹어 값이 잘리지 않게.
+        label = "" if column.bare else _short_label(column)
+        _draw_card_extra(draw, (left, right, cy), label, row.cell(column.name).text, value_size)
         cy += _INFO_LINE
 
 

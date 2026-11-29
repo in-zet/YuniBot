@@ -345,6 +345,17 @@ async def test_find_songs_excludes_titles_and_combines_with_other_conditions() -
     assert without.table is not None and without.table.steps[0].endswith("곡에 b.b.k.k.b.k.k. 없음")
 
 
+async def test_find_songs_title_matches_a_song_alias() -> None:
+    """2026-11-29 실기: "칼레이도"(Kaleidoscope의 한글 별칭)로 곡을 찾으면 제목 글자만 봐서 0곡이었다."""
+    skill = _load_skill()
+    songdb = SongDbService()
+
+    result = await skill.find_songs(_ctx_with_songdb(songdb), title="칼레이도")
+
+    assert result.error is None
+    assert set(_titles(result.table)) == {"Kaleidoscope"}
+
+
 async def test_find_songs_title_alone_counts_as_a_condition_and_no_hit_is_empty() -> None:
     skill = _load_skill()
     songdb = SongDbService()

@@ -55,7 +55,14 @@ async def _require_folder(ctx: ToolContext, name: str) -> aiosqlite.Row | ToolRe
         return folder
     existing = await _folder_names(ctx)
     hint = f" 지금 있는 폴더: {', '.join(existing)}" if existing else " 아직 폴더가 없어."
-    return ToolResult(error=f"'{name}' 폴더를 찾지 못했어.{hint}")
+    # 같은 이름 폴더가 있는 다른 게임 — 게임을 짐작했으면 실행기가 그 게임 하나로 다시 해 본다(2026-11-29).
+    assert ctx.db is not None
+    cursor = await ctx.db.execute(
+        "SELECT DISTINCT game FROM folders_folders WHERE player_id = ? AND game != ? AND LOWER(name) = LOWER(?)",
+        (ctx.player_id, ctx.game, name),
+    )
+    elsewhere = [row["game"] for row in await cursor.fetchall()]
+    return ToolResult(error=f"'{name}' 폴더를 찾지 못했어.{hint}", found_in_games=elsewhere)
 
 
 async def _chart_count(ctx: ToolContext, folder_id: int) -> int:

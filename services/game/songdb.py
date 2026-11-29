@@ -388,6 +388,7 @@ class SongDb:
         title: str | None = None,
         exclude_title: str | None = None,
         pack: str | None = None,
+        title_matches: Collection[str] = (),
     ) -> list[ConstRangeHit]:
         """상수 범위·레벨·수록 버전·난이도·노트 수 범위·신곡 여부·곡명 글자를 한 번에 AND로 겹쳐 찾는다. title은 곡명에 들어
         있어야 하는 글자, exclude_title은 없어야 하는 글자다(둘 다 `core/text_match.py`의 느슨한 부분 일치). difficulty는
@@ -402,7 +403,10 @@ class SongDb:
         "신곡 중 14.7 이상" 실기 결정을 그대로 따른다).
 
         순서는 상수 내림차순(큰 것부터), 상수를 모르는 채보는 뒤, 같으면 제목순으로 고정이다. 다른 순서는
-        표를 받은 `table_query`가 맡는다(2026-10-20 작업 표)."""
+        표를 받은 `table_query`가 맡는다(2026-10-20 작업 표).
+
+        title_matches는 title 글자가 제목에 없어도 title 조건을 통과하는 곡 제목들이다 — 호출부가 title을 별칭으로 풀어
+        얻은 곡("칼레이도" → Kaleidoscope)을 넣는다(2026-11-29: 제목 글자만 봐서 한글 별칭으로 0곡이 나왔다)."""
         wanted = [difficulty] if isinstance(difficulty, str) else None if difficulty is None else list(dict.fromkeys(difficulty))
         if chart_type is not None and chart_type not in self._profile.chart_types:
             raise ValueError(f"{self._profile.label}에는 채보 종류 {chart_type!r}가 없다: {self._profile.chart_types}")
@@ -413,7 +417,7 @@ class SongDb:
                 continue
             if version is not None and song.version != version:
                 continue
-            if title is not None and not text_contains(song.title, title):
+            if title is not None and not text_contains(song.title, title) and song.title not in title_matches:
                 continue
             if exclude_title is not None and text_contains(song.title, exclude_title):
                 continue
