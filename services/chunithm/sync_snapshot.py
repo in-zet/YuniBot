@@ -67,6 +67,7 @@ def snapshot_from_fetch(fetch: SyncFetch) -> SyncSnapshot:
             character_frame_url=profile.profile_picture_frame,
             overpower_value=over_power.value if over_power is not None else None,
             overpower_percentage=over_power.percentage if over_power is not None else None,
+            total_plays=profile.total_credits,
         ),
         best=[_play_of(pb) for pb in fetch.best30],
         new=[_play_of(pb) for pb in fetch.new20],

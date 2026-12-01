@@ -305,6 +305,33 @@ async def test_031_play_counts_tables_go_with_the_player(tmp_path: Path) -> None
             assert row is not None and row[0] == 0
 
 
+async def test_036_keeps_saved_arcaea_counts_as_the_year_they_were_fetched(tmp_path: Path) -> None:
+    """Arcaea 올해 플레이 횟수를 해마다 남긴다(2026-12-01). 이미 받은 Arcaea 값은 받은 해 몫으로 옮기고, 다른 게임은 두지 않는다."""
+    real_core = Path("migrations/core")
+    before = tmp_path / "before"
+    before.mkdir()
+    for sql in sorted(real_core.glob("*.sql")):
+        if sql.name < "036":
+            (before / sql.name).write_text(sql.read_text())
+
+    async with aiosqlite.connect(":memory:") as conn:
+        await run_migrations(conn, roots=[("core", before)])
+        await conn.execute("INSERT INTO players (id, first_seen_at) VALUES ('p1', 't')")
+        for game, key in (("arcaea", "Song"), ("chunithm", "5")):
+            await conn.execute(
+                "INSERT INTO play_counts (player_id, game, song_key, counts_json, fetched_at) "
+                "VALUES ('p1', ?, ?, '{\"FTR\": 7}', '2026-11-30T09:59:44+00:00')", (game, key),
+            )
+        await conn.commit()
+
+        await run_migrations(conn, roots=[("core", real_core)])
+
+        cursor = await conn.execute("SELECT game, song_key, year, counts_json FROM play_counts_yearly")
+        assert [tuple(r) for r in await cursor.fetchall()] == [("arcaea", "Song", 2026, '{"FTR": 7}')]
+        cursor = await conn.execute("SELECT total_plays FROM records_sync_log")
+        assert await cursor.fetchall() == []  # 열이 있다(035)
+
+
 async def test_032_arcaea_login_goes_with_the_player_and_observed_consts_stay(tmp_path: Path) -> None:
     """Arcaea 로그인 쿠키는 플레이어와 같이 지워지고, 거꾸로 낸 상수는 봇 전역이라 남는다(2026-11-28)."""
     async with aiosqlite.connect(":memory:") as conn:

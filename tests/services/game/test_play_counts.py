@@ -178,3 +178,29 @@ async def test_maimai_keys_are_title_and_chart_type(conn: aiosqlite.Connection) 
     # 다른 게임 저장본과 섞이지 않는다.
     other = PlayCountService(conn=conn, game="chunithm", records=cast(Any, _Records([])), songdb=cast(Any, _Songdb({})), net=None)
     assert await other.state(player.id) is None
+
+
+async def test_arcaea_yearly_counts_add_up_across_the_new_year_reset(conn: aiosqlite.Connection) -> None:
+    """Arcaea Online은 올해 횟수만 주고 1월 1일(UTC)에 0으로 돌린다 — 해마다 남겨 더한다(2026-12-01 사용자 결정)."""
+    player = await PlayersService(conn).create_player()
+    clock = ["2026-12-31T23:00:00+00:00"]
+    service = PlayCountService(conn=conn, game="arcaea", records=cast(Any, _Records([])), songdb=cast(Any, _Songdb({})),
+                               net=None, now=lambda: clock[0])
+
+    assert await service.store_counts(player.id, {("A", ""): {"FTR": 5, "PRS": 1}, ("B", ""): {"FTR": 2}}) == 8
+    assert await service.store_counts(player.id, {("A", ""): {"FTR": 7, "PRS": 1}, ("B", ""): {"FTR": 2}}) == 10
+    clock[0] = "2027-01-02T00:00:00+09:00"  # 한국 시각으로는 1월 2일이지만 UTC로도 2027년이다
+    assert await service.store_counts(player.id, {("A", ""): {"FTR": 3}, ("B", ""): {"FTR": 0}}) == 13
+
+    assert await service.counts(player.id, [("A", ""), ("B", "")]) == {("A", ""): {"FTR": 10, "PRS": 1}, ("B", ""): {"FTR": 2}}
+    state = await service.state(player.id)
+    assert state is not None and state.complete and state.since_year == 2026
+
+
+async def test_games_without_yearly_counts_have_no_start_year(conn: aiosqlite.Connection) -> None:
+    net = _Net(activity=PlayActivity(total_plays=1, recent=[]), counts={1: {"MAS": 1}})
+    service, pid = await _service(conn, net)
+    await service.collect(pid)
+
+    state = await service.state(pid)
+    assert state is not None and state.since_year is None

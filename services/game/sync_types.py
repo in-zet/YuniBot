@@ -38,6 +38,8 @@ class ProfileSnapshot:
     character_frame_url: str | None = None
     overpower_value: float | None = None
     overpower_percentage: float | None = None
+    # 전체 플레이 수(2026-12-01). CHUNITHM·maimai는 NET 플레이어 정보의 크레딧 수, Arcaea는 연결한 해부터 쌓은 플레이 수.
+    total_plays: int | None = None
 
 
 @dataclass(slots=True, kw_only=True)

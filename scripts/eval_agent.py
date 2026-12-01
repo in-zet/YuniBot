@@ -308,6 +308,12 @@ async def seed_play_counts(*, executor: ToolExecutor, conn: Any, player_id: str)
             "INSERT INTO play_counts (player_id, game, song_key, chart_type, counts_json, fetched_at) VALUES (?, ?, ?, ?, ?, ?)",
             [(player_id, game, key[0], key[1], json.dumps(counts), now) for key, counts in songs.items()],
         )
+        if game == "arcaea":  # Arcaea는 해마다 쌓은 합이다(운영처럼 "2026년부터"가 나오게)
+            await conn.executemany(
+                "INSERT INTO play_counts_yearly (player_id, game, song_key, chart_type, year, counts_json, fetched_at) "
+                "VALUES (?, ?, ?, ?, 2026, ?, ?)",
+                [(player_id, game, key[0], key[1], json.dumps(counts), now) for key, counts in songs.items()],
+            )
         await conn.execute(
             "INSERT INTO play_count_state (player_id, game, total_plays, newest_play_at, complete, updated_at) "
             "VALUES (?, ?, 100, NULL, 1, ?)", (player_id, game, now),

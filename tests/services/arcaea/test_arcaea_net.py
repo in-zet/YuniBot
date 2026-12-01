@@ -117,9 +117,10 @@ async def _service(conn: aiosqlite.Connection, songdb: ArcaeaSongDbService, adap
         adapter.sid = adapter.sid or sid
         return adapter
 
-    async def save(player_id: str, counts: Mapping[tuple[str, str], dict[str, int]]) -> None:
+    async def save(player_id: str, counts: Mapping[tuple[str, str], dict[str, int]]) -> int:
         if saved is not None:
             saved[player_id] = dict(counts)
+        return 1234  # 저장 쪽이 돌려주는 해를 넘겨 쌓은 전체 플레이 수
 
     service = ArcaeaNetService(conn=conn, secrets=SecretsService(Fernet.generate_key()), players=players,
                                songdb=songdb, save_play_counts=save, adapter_factory=factory)
@@ -180,6 +181,7 @@ async def test_fetch_snapshot_pages_every_difficulty_and_converts_scores(conn, s
     assert all(p.achieved_at is not None and p.achieved_at.utcoffset() is not None for p in snapshot.recent)
     assert len(snapshot.recent) == 14  # 기록 13 + 마지막 한 판
     assert saved[player.id][("Sheriruth", "")] == {"FTR": 3}
+    assert snapshot.profile.total_plays == 1234  # 쌓은 전체 플레이 수가 프로필에 붙는다
 
 
 async def test_best_scores_teach_the_songdb_constants_it_lacks(conn, songdb) -> None:

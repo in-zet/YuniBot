@@ -217,6 +217,9 @@ class RatingDeltas:
     previous_computed_rating: Decimal | None
     previous_best30_average: Decimal | None
     previous_new20_average: Decimal | None
+    # 동기화 때의 전체 플레이 수(크레딧, Arcaea는 쌓은 플레이 수). 모르거나 열이 생기기 전 행이면 None.
+    total_plays: int | None = None
+    previous_total_plays: int | None = None
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -430,15 +433,15 @@ class RecordsService:
             await self._conn.execute(
                 "INSERT INTO records_sync_log (id, player_id, game, synced_at, nickname, "
                 "displayed_rating, computed_rating, rating_mismatch, is_first_sync, "
-                "overpower_value, overpower_percentage, best30_average_snapshot, new20_average_snapshot) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "overpower_value, overpower_percentage, best30_average_snapshot, new20_average_snapshot, total_plays) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     sync_id, player_id, self._game, synced_at.isoformat(), snapshot.profile.username,
                     str(displayed_rating) if displayed_rating is not None else None,
                     _rating_str(computed_rating), int(rating_mismatch), int(is_first_sync),
                     overpower_value, overpower_percentage,
                     # 첫 동기화도 남긴다 — 다음 동기화가 비교할 기준점이다.
-                    _rating_str(best30_average), _rating_str(new20_average),
+                    _rating_str(best30_average), _rating_str(new20_average), snapshot.profile.total_plays,
                 ),
             )
             # 플레이어당 최신 한 줄만 둔다(이력 없음).
@@ -748,7 +751,7 @@ class RecordsService:
         동기화한 적이 없으면 None. 한 번뿐이면 has_previous=False이고 previous_*는 None이다.
         "계산 불가"(와 스냅샷 열이 생기기 전 행의 NULL)는 None으로 돌려준다."""
         cursor = await self._conn.execute(
-            "SELECT computed_rating, best30_average_snapshot, new20_average_snapshot FROM records_sync_log "
+            "SELECT computed_rating, best30_average_snapshot, new20_average_snapshot, total_plays FROM records_sync_log "
             "WHERE player_id = ? AND game = ? ORDER BY synced_at DESC LIMIT 2",
             (player_id, self._game),
         )
@@ -765,6 +768,8 @@ class RecordsService:
             previous_computed_rating=_rating_from_str(previous["computed_rating"]) if previous else None,
             previous_best30_average=_rating_from_str(previous["best30_average_snapshot"]) if previous else None,
             previous_new20_average=_rating_from_str(previous["new20_average_snapshot"]) if previous else None,
+            total_plays=latest["total_plays"],
+            previous_total_plays=previous["total_plays"] if previous else None,
         )
 
     async def pb_row(

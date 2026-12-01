@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Protocol
@@ -284,7 +284,7 @@ class ArcaeaNetService:
         secrets: SecretsService,
         players: PlayersService,
         songdb: ArcaeaSongDbService,
-        save_play_counts: Callable[[str, Mapping[tuple[str, str], dict[str, int]]], Awaitable[None]] | None = None,
+        save_play_counts: Callable[[str, Mapping[tuple[str, str], dict[str, int]]], Awaitable[int]] | None = None,
         adapter_factory: AdapterFactory | None = None,
     ) -> None:
         self._cookies = AccountCookieStore(conn=conn, secrets=secrets, players=players, kind=ARCAEA_ACCOUNT)
@@ -350,7 +350,7 @@ class ArcaeaNetService:
 
     async def fetch_snapshot(self, player_id: str, *, ctx: ToolContext | None = None) -> SyncSnapshot:
         """프로필, 베스트, 난이도별 친 곡 전부를 받는다(초당 `REQUEST_RATE`번). 베스트의 곡별 포텐셜로 곡 DB 상수를 고치고,
-        기록마다 붙은 올해 플레이 횟수를 저장한다."""
+        기록마다 붙은 올해 플레이 횟수를 저장하고, 해를 넘겨 쌓은 전체 플레이 수를 프로필에 붙인다."""
 
         async def work(adapter: ArcaeaAdapterLike) -> _Fetched:
             user = await adapter.get_user()
@@ -367,9 +367,11 @@ class ArcaeaNetService:
             converter.title(entry): bg for entry in (*fetched.best, *fetched.scores)
             if isinstance(bg := entry.get("bg"), str) and bg
         })
+        snapshot = snapshot_from(fetched, converter)
         if self._save_play_counts is not None:
-            await self._save_play_counts(player_id, yearly_play_counts(fetched.scores, converter))
-        return snapshot_from(fetched, converter)
+            total = await self._save_play_counts(player_id, yearly_play_counts(fetched.scores, converter))
+            snapshot.profile = replace(snapshot.profile, total_plays=total)
+        return snapshot
 
     async def _learn(self, best: Sequence[Mapping[str, Any]], converter: _Converter) -> None:
         observed = [

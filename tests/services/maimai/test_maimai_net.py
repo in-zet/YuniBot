@@ -350,6 +350,7 @@ async def test_service_fetches_every_page_with_the_stored_clal_and_closes_the_ad
     assert received == ["c" * 64]
     assert adapter.listed == list(LIST_DIFFICULTIES) and adapter.closed
     assert len(snapshot.all_plays) == 8
+    assert snapshot.profile.total_plays == 36  # 플레이어 정보의 총 플레이 횟수(크레딧)를 같이 받는다
 
 
 async def test_service_without_a_stored_cookie_says_not_logged_in(conn) -> None:

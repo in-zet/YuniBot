@@ -298,13 +298,14 @@ class MaimaiNetService:
             await adapter.aclose()
 
     async def fetch_snapshot(self, player_id: str, *, ctx: ToolContext | None = None) -> SyncSnapshot:
-        """프로필, 레이팅 대상곡, 최근 플레이, 난이도별 전체 기록을 한 번에 가져온다."""
+        """프로필, 레이팅 대상곡, 최근 플레이, 난이도별 전체 기록, 총 플레이 횟수(크레딧)를 한 번에 가져온다."""
 
         async def work(adapter: MaimaiNetAdapterLike) -> SyncSnapshot:
             profile, targets = await adapter.get_rating_targets()
             recent = await adapter.get_recent()
             lists = {code: await adapter.get_music_list(code) for code in LIST_DIFFICULTIES}
-            return snapshot_from_pages(profile, targets, recent, lists)
+            total = await adapter.get_total_play_count()
+            return snapshot_from_pages(profile, targets, recent, lists, total_plays=total)
 
         return await self._with_adapter(player_id, ctx, work)
 

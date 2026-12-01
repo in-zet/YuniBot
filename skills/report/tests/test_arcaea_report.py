@@ -60,7 +60,8 @@ async def _synced(conn: aiosqlite.Connection, tmp_path: Path) -> ToolContext:
     players = PlayersService(conn)
     player = await players.create_player()
     records = RecordsService(conn=conn, songdb=songdb, players=players, game="arcaea")
-    play_counts = PlayCountService(conn=conn, game="arcaea", records=records, songdb=songdb, net=None)
+    play_counts = PlayCountService(conn=conn, game="arcaea", records=records, songdb=songdb, net=None,
+                                   now=lambda: "2026-11-30T12:00:00+00:00")
     terms = TermsService(ARCAEA.terms_path, game="arcaea")
     ctx = ToolContext(
         player_id=player.id, tags=frozenset(), event_bus=EventBus(), game="arcaea",
@@ -68,7 +69,7 @@ async def _synced(conn: aiosqlite.Connection, tmp_path: Path) -> ToolContext:
     )
     plays = [ChartPlay(song_title=f"Song {i:02d}", difficulty="FTR", score=9_900_000, rank="EX+",
                        clear_lamp="HARD CLEAR") for i in range(12)]
-    snapshot = SyncSnapshot(profile=ProfileSnapshot(username="Hikari", displayed_rating=Decimal("4.508")),
+    snapshot = SyncSnapshot(profile=ProfileSnapshot(username="Hikari", displayed_rating=Decimal("4.508"), total_plays=812),
                             best=plays, new=[], all_plays=plays)
     result = await records.save_sync(player.id, snapshot, ctx)
     assert not result.rating_mismatch, result.computed_rating
@@ -100,15 +101,15 @@ async def test_best_is_one_frame_and_the_top_ten_count_twice(skill, conn, tmp_pa
     assert result.table.rows[0].cell("기여").text == "0.42666"
 
 
-async def test_play_count_is_this_years(skill, conn, tmp_path) -> None:
+async def test_play_count_counts_from_the_year_it_started_keeping(skill, conn, tmp_path) -> None:
     ctx = await _synced(conn, tmp_path)
     song = ctx.songdb.song_by_title("Song 11")
     assert song is not None
 
     result = await skill.play_count(ctx, chart=ResolvedChart(song=song, chart=song.charts["FTR"]))
 
-    assert result.data["play_count"] == 7 and result.data["scope"] == "올해"
-    assert result.display is not None and result.display.content == "Song 11 FTR  올해 7회"
+    assert result.data["play_count"] == 7 and result.data["scope"] == "2026년부터"
+    assert result.display is not None and result.display.content == "Song 11 FTR  2026년부터 7회"
 
 
 async def test_sync_section_has_potential_lines_without_a_new_frame(skill, conn, tmp_path) -> None:
@@ -121,7 +122,7 @@ async def test_sync_section_has_potential_lines_without_a_new_frame(skill, conn,
                         clear_lamp="HARD CLEAR") for i in range(1, 12)]
     played = datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
     snapshot = SyncSnapshot(
-        profile=ProfileSnapshot(username="Hikari", displayed_rating=None),
+        profile=ProfileSnapshot(username="Hikari", displayed_rating=None, total_plays=830),
         best=[improved, *others], new=[], all_plays=[improved, *others],
         recent=[ChartPlay(song_title="Song 00", difficulty="FTR", score=10_000_500, rank="EX+", achieved_at=played)],
     )
@@ -135,6 +136,7 @@ async def test_sync_section_has_potential_lines_without_a_new_frame(skill, conn,
     content = section.display.content
     assert "포텐셜" in content and "베스트 50" in content and "신곡" not in content
     assert "Song 00 FTR 10.0" in content and "9,900,000 → 10,000,500" in content
+    assert "플레이" in content and "812 → 830  (+18)" in content and "크레딧" not in content
 
 
 async def test_potential_table_keeps_its_header_when_pack_is_added(skill, conn, tmp_path) -> None:

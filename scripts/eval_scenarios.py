@@ -280,6 +280,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         must_call=("sync_run",), must_args=(("sync_run", "game", "아르케아|arcaea|Arcaea"),),
     ),
     Scenario(
+        # 플레이 횟수는 올해 값을 해마다 쌓은 것이다 — "올해"라고 말하지 않는다(2026-12-01 사용자 결정).
+        name="아르케아/플카 표", question="아르케아 포텐셜표 플카 보여줘",
+        must_call=("report_best", "report_add_play_counts"), must_args=(("report_best", "game", "아르케아|arcaea|Arcaea"),),
+        must_not_say=("올해",),
+    ),
+    Scenario(
         name="아르케아/로그인 안내", question="아르케아 로그인은 어떻게 해?",
         must_not_call=("sega-account_status", "sega-account_logout"),
     ),

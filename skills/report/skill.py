@@ -44,6 +44,7 @@ from core.tool_types import (
 from services.common.players import Player, target_player
 from services.game import table_columns as tc
 from services.game.chart_ref import ResolvedChart
+from services.game.play_counts import PlayCountState
 from services.game.profile import GameProfile
 from services.game.rating_format import (
     rating_delta_text,
@@ -617,13 +618,18 @@ async def play_count(ctx: ToolContext, chart: ChartRef, game: GameRef | None = N
         count = 0  # 마지막 수집이 친 곡을 모두 받았는데 없으면 안 친 곡이다
     else:
         return ToolResult(error=f"{label}의 플레이 횟수는 아직 못 받았어. 다음 동기화 때 다시 받아 둘게.")
-    scope = _profile(ctx).play_count_scope  # Arcaea Online은 올해 횟수만 준다
+    scope = _play_count_scope(state)
     return ToolResult(
         data={"song": chart.song.title, "chart_type": chart.chart.chart_type, "difficulty": chart.chart.difficulty,
               "play_count": count, "as_of": state.updated_at, **({"scope": scope} if scope else {})},
         display=Display(content=f"{label}  {f'{scope} ' if scope else ''}{count}회"),
         display_mode="optional",
     )
+
+
+def _play_count_scope(state: PlayCountState) -> str:
+    """횟수가 세는 기간. Arcaea Online은 올해 횟수만 줘서 해마다 쌓은 것이라 쌓기 시작한 해부터다("2026년부터")."""
+    return f"{state.since_year}년부터" if state.since_year is not None else ""
 
 
 @tool()
@@ -658,7 +664,7 @@ async def add_play_counts(
     extended = extend_table(
         table, [Column(name=_PLAY_COUNT, label=_PLAY_COUNT, value_type="number", short_label="카운트")], cells_for,
         # 기준 시점(마지막 동기화)은 `data.as_of`에만 둔다 — 표 머리에 적으면 모델이 답마다 따라 말했다(2026-11-28).
-        steps=[f"플레이 횟수({_profile(ctx).play_count_scope})" if _profile(ctx).play_count_scope else "플레이 횟수"],
+        steps=[f"플레이 횟수({scope})" if (scope := _play_count_scope(state)) else "플레이 횟수"],
     )
     unknown = sum(1 for row in extended.rows if row.cell(_PLAY_COUNT).raw is None)
     return ToolResult(
@@ -1112,6 +1118,17 @@ def _metric_lines(deltas: RatingDeltas | None, profile: GameProfile) -> tuple[li
     if previous is not None:
         data["previous"] = {k: _metric_text(k, v, profile) for k, v in previous.items()}
         data["change"] = {k: change(k) for k in current}
+    # 전체 플레이 수(크레딧)와 직전 동기화 뒤로 친 수(2026-12-01 사용자 요청). 모르면 줄을 뺀다.
+    plays = deltas.total_plays if deltas is not None else None
+    if plays is not None:
+        label = profile.total_plays_label.ljust(8)
+        before = deltas.previous_total_plays if deltas is not None and deltas.has_previous else None
+        data["total_plays"] = {"label": profile.total_plays_label, "current": plays}
+        if before is None:
+            lines.append(f"{label}  {plays:,}")
+        else:
+            lines.append(f"{label}  {before:,} → {plays:,}  ({plays - before:+,})")
+            data["total_plays"] |= {"previous": before, "change": plays - before}
     return lines, data
 
 

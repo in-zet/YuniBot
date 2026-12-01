@@ -1070,6 +1070,28 @@ async def test_sync_report_no_change_shows_current_values_with_change(skill: Mod
     assert section.data["change"]["computed_rating"] == "+0.0400"
 
 
+async def test_sync_report_shows_credits_played_since_the_last_sync(skill: ModuleType) -> None:
+    """전체 크레딧과 직전 동기화 뒤로 친 크레딧(2026-12-01 사용자 요청)."""
+    deltas = replace(_DELTAS_SECOND, total_plays=1240, previous_total_plays=1234)
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": _sync_diff(sessions=[])}, deltas={"me": deltas}))
+
+    section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=False))
+
+    assert "크레딧" in _section_content(section) and "1,234 → 1,240  (+6)" in _section_content(section)
+    assert section.data["total_plays"] == {"label": "크레딧", "current": 1240, "previous": 1234, "change": 6}
+
+
+async def test_sync_report_shows_only_the_current_credits_without_a_previous_count(skill: ModuleType) -> None:
+    """열이 생기기 전 동기화와 비교하면 직전 크레딧이 없다 — 지금 값만. 모르면 줄이 없다."""
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": _sync_diff(sessions=[])},
+                                  deltas={"me": replace(_DELTAS_SECOND, total_plays=1240)}))
+    content = _section_content(await skill.on_sync_completed(f.ctx, _payload(has_new_plays=False)))
+    assert "크레딧" in content and "1,240" in content and "→ 1,240" not in content
+
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": _sync_diff(sessions=[])}, deltas={"me": _DELTAS_SECOND}))
+    assert "크레딧" not in _section_content(await skill.on_sync_completed(f.ctx, _payload(has_new_plays=False)))
+
+
 async def test_sync_report_with_updates_has_summary_list_and_great_stage(skill: ModuleType) -> None:
     updates = [
         _update("곡 A", old=1_006_800, new=1_007_620, old_rank="SS+", new_rank="SSS",

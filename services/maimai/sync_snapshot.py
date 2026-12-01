@@ -43,6 +43,7 @@ def snapshot_from_pages(
     targets: RatingTargets,
     recent: Sequence[PlayEntry],
     lists: Mapping[str, Sequence[ScoreEntry]],
+    total_plays: int | None = None,
 ) -> SyncSnapshot:
     """`lists`는 난이도 코드 → 그 난이도에서 친 곡 전부. 레이팅 대상곡 목록(구곡 35·신곡 15)은 `best`·`new`로
     그대로 넘기고, 램프·DX 점수는 전체 기록에서 온다(대상곡 페이지에는 없다)."""
@@ -51,6 +52,7 @@ def snapshot_from_pages(
             username=profile.name,
             displayed_rating=Decimal(profile.rating),
             character_image_url=profile.icon_url,
+            total_plays=total_plays,
         ),
         best=[_play_of(entry) for entry in targets.old],
         new=[_play_of(entry) for entry in targets.new],

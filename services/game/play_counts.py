@@ -55,6 +55,8 @@ class PlayCountState:
     newest_play_at: str | None
     complete: bool
     updated_at: str
+    # 해마다 따로 쌓는 게임(Arcaea)에서 저장값이 시작된 해. 횟수는 이 해부터의 합이다. 다른 게임은 None(전체 기간).
+    since_year: int | None = None
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -139,7 +141,12 @@ class PlayCountService:
         row = await cursor.fetchone()
         if row is None:
             return None
-        return PlayCountState(total_plays=row[0], newest_play_at=row[1], complete=bool(row[2]), updated_at=row[3])
+        cursor = await self._conn.execute(
+            "SELECT MIN(year) FROM play_counts_yearly WHERE player_id = ? AND game = ?", (player_id, self._game)
+        )
+        since = await cursor.fetchone()
+        return PlayCountState(total_plays=row[0], newest_play_at=row[1], complete=bool(row[2]), updated_at=row[3],
+                              since_year=since[0] if since is not None else None)
 
     def collecting(self, player_id: str) -> bool:
         return player_id in self._running
@@ -195,12 +202,33 @@ class PlayCountService:
         logger.info("%s 플레이 횟수 수집(%s): %d곡 중 %d곡(읽을 수 없는 곡 %d)", self._game, mode, len(targets), stored, blocked)
         return CollectResult(mode=mode, asked=len(targets), fetched=stored)
 
-    async def store_counts(self, player_id: str, counts: Mapping[PlayCountKey, dict[str, int]]) -> None:
-        """NET이 기록과 함께 준 플레이 횟수를 통째로 저장한다(Arcaea Online의 올해 플레이 횟수). 받은 곡이 친 곡 전부라
-        "다 받음"으로 둔다 — 없는 곡은 0회다."""
-        stored = await self._store(player_id, counts)
+    async def store_counts(self, player_id: str, counts: Mapping[PlayCountKey, dict[str, int]]) -> int:
+        """NET이 기록과 함께 준 올해 플레이 횟수(Arcaea Online — 1월 1일 0시 UTC에 0으로 돌아간다)를 올해(UTC) 몫으로
+        저장하고, 채보마다 해를 모두 더한 값을 `play_counts`에 둔다(2026-12-01 사용자 결정 — 해를 넘겨도 쌓인다).
+        받은 곡이 친 곡 전부라 "다 받음"으로 둔다 — 없는 곡은 0회다. 모든 해·채보를 더한 전체 플레이 수를 돌려준다."""
+        now = self._now()
+        year = datetime.fromisoformat(now).astimezone(UTC).year
+        await self._conn.executemany(
+            "INSERT INTO play_counts_yearly (player_id, game, song_key, chart_type, year, counts_json, fetched_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (player_id, game, song_key, chart_type, year) DO UPDATE SET "
+            "counts_json = excluded.counts_json, fetched_at = excluded.fetched_at",
+            [(player_id, self._game, song_key, chart_type, year, json.dumps(per), now)
+             for (song_key, chart_type), per in counts.items()],
+        )
+        cursor = await self._conn.execute(
+            "SELECT song_key, chart_type, counts_json FROM play_counts_yearly WHERE player_id = ? AND game = ?",
+            (player_id, self._game),
+        )
+        totals: dict[PlayCountKey, dict[str, int]] = {}
+        for song_key, chart_type, counts_json in await cursor.fetchall():
+            per_chart = totals.setdefault((song_key, chart_type), {})
+            for difficulty, count in json.loads(counts_json).items():
+                per_chart[difficulty] = per_chart.get(difficulty, 0) + count
+        stored = await self._store(player_id, totals)
         await self._save_state(player_id, None, None, complete=True)
-        logger.info("%s 플레이 횟수 저장: %d곡", self._game, stored)
+        total = sum(count for per_chart in totals.values() for count in per_chart.values())
+        logger.info("%s 플레이 횟수 저장: %d곡(%d년), 전체 %d판", self._game, stored, year, total)
+        return total
 
     def _net_keys(self, keys: Sequence[PlayCountKey]) -> list[Any]:
         return list(keys) if self._game == "maimai" else [int(song_key) for song_key, _ in keys]

@@ -52,6 +52,7 @@ _RECORDS_MIGRATION = (
     + Path("migrations/core/014_records_sync_log_snapshot_averages.sql").read_text()
     + Path("migrations/core/018_records_profile.sql").read_text()
     + Path("migrations/core/030_records_profile_username.sql").read_text()
+    + Path("migrations/core/035_records_total_plays.sql").read_text()
     + Path("migrations/core/019_records_session_state.sql").read_text()
     + Path("migrations/core/024_records_chart_type.sql").read_text()
 )
@@ -1145,6 +1146,21 @@ async def test_rating_deltas_second_sync_compares_with_previous_snapshot(conn, m
     assert deltas.best30_average == result.best30_average
     assert deltas.new20_average == Decimal("16.8375")
     assert deltas.best30_average is not None and deltas.best30_average > Decimal("17.0216")
+
+
+async def test_rating_deltas_carry_total_credits_of_both_syncs(conn, monkeypatch) -> None:
+    """동기화 때의 전체 크레딧(NET 플레이어 정보)을 로그에 남겨 리포트가 직전과 비교한다(2026-12-01)."""
+    _, player_id, ctx, service = await _setup(conn, songdb=_songdb_with_fixture_new20(monkeypatch))
+    await _baseline(service, player_id, ctx, monkeypatch)
+    before = _fixture_fetch().profile.total_credits
+    assert before is not None
+    fetch = _fixture_fetch()
+    fetch.profile.total_credits = before + 6
+
+    await service.save_sync(player_id, snapshot_from_fetch(fetch), ctx)
+    deltas = await service.rating_deltas(player_id)
+
+    assert deltas is not None and (deltas.previous_total_plays, deltas.total_plays) == (before, before + 6)
 
 
 async def test_snapshot_averages_store_unknown_as_not_computable(conn, monkeypatch) -> None:

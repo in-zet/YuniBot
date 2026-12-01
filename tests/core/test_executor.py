@@ -1041,7 +1041,7 @@ async def test_a_guessed_game_moves_to_the_one_game_that_has_the_song() -> None:
     assert outcome.result is not None and outcome.result.error is None
     assert outcome.result.data["game"] == "chunithm" and outcome.result.data["chart"] == "chunithm:칼레이도"
     assert outcome.result.data["game_note"] == "마이마이에는 없어서 츄니즘 기준으로 처리했다"
-    assert outcome.result.display is not None and outcome.result.display.content.endswith("(마이마이에는 없어서 츄니즘 기준으로 처리했다)")
+    assert outcome.result.display is not None and (outcome.result.display.content or "").endswith("(마이마이에는 없어서 츄니즘 기준으로 처리했다)")
 
 
 @pytest.mark.asyncio
