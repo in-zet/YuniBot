@@ -36,7 +36,10 @@ def assemble_response(result: AgentTurnResult) -> AssembledResponse:
         logger.error("numeric rule violation: unknown=%s", sorted(unknown))
 
     requested_ids = set(_SHOW_TAG_RE.findall(text))
-    omit_tables = _NO_TABLE_TAG in text
+    # 무작위로 뽑은 표는 뽑힌 행이 곧 답이라 모델이 `[[no_table]]`을 넣어도 붙인다(2026-12-10: "표를 확인해 봐"라고
+    # 하면서 표를 빼는 일이 다시 뽑기 12번 중 10번 있었다).
+    sampled = result.last_table is not None and result.last_table.sample_pool is not None
+    omit_tables = _NO_TABLE_TAG in text and not sampled
     clean_text = _SHOW_TAG_RE.sub("", text).replace(_NO_TABLE_TAG, "").strip()
     if unknown and clean_text:
         clean_text = f"{clean_text}\n{unverified_note(unknown)}"

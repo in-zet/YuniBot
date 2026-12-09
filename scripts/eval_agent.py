@@ -79,6 +79,8 @@ class TurnTrace:
     shown_table_ids: list[str] = field(default_factory=list)
     # 플레이어가 받는 글(유니의 말 + 붙는 표시물). `must_not_say` 판정에 쓴다.
     answer: str = ""
+    # 답에 붙은 표시물이 있는지. `must_attach` 판정에 쓴다.
+    attached: bool = False
 
     @property
     def tool_names(self) -> list[str]:
@@ -139,6 +141,8 @@ def judge_scenario(scenario: Scenario, trace: TurnTrace) -> list[str]:
         if not any(option in value for value in joined for option in text.split("|")):
             problems.append(f"{tool_name}의 {arg}에 '{text}'가 없다(받은 값: {values})")
     problems.extend(f"답에 '{text}'가 있다: {trace.answer[:200]!r}" for text in scenario.must_not_say if text in trace.answer)
+    if scenario.must_attach and not trace.attached:
+        problems.append("표가 안 붙었다")
     if scenario.shown_from:
         if not trace.shown_table_ids:
             problems.append("보인 표가 없다")
@@ -420,6 +424,7 @@ async def _run_all(args: argparse.Namespace, config: CoreConfig) -> None:
                 assembled = assemble_response(result)
                 # 플레이어가 받는 글 전부(유니의 말 + 붙는 표시물). `must_not_say`가 이걸 본다.
                 trace.answer = "\n".join([assembled.text, *(d.content for d in assembled.displays if d.content)])
+                trace.attached = bool(assembled.displays)
                 problems = judge_example(case, trace) if isinstance(case, EvalCase) else judge_scenario(case, trace)
                 if result.numeric_retried:
                     report.numeric_retries += 1

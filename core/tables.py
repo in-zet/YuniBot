@@ -109,6 +109,8 @@ class WorkTable:
     # 번호 지정·TableNeeds로 행이 빠져 id가 비워진 표가 원래 어느 보관 표에서 왔는지(`resolve_table_arg`가 채운다).
     # 그림 도구가 옛 값 표시와 "그렸다" 기록을 원래 표 기준으로 하려고 쓴다.
     source_id: str = ""
+    # 무작위로 뽑은 표(`select_rows`의 `sample`)의 뽑기 전 후보. 다시 뽑을 때 쓰고, 이게 있는 표는 턴 끝에 늘 붙인다.
+    sample_pool: WorkTable | None = None
 
     @property
     def rows(self) -> tuple[Row, ...]:
@@ -238,7 +240,7 @@ def keep_rows(table: WorkTable, keep: Callable[[int, Row], bool], *, steps: Iter
             if keep(number, row):
                 rows.append(row)
         groups.append(Group(group.title, tuple(rows)))
-    return derive_table(table, groups, steps=steps)
+    return replace(derive_table(table, groups, steps=steps), sample_pool=None)
 
 
 def pick_numbers(table: WorkTable, numbers: Iterable[int]) -> WorkTable:
@@ -491,10 +493,8 @@ def _select_numbered(
     group_by: str | None = None,
     group_step: str | None = None,
     distinct_by: str | None = None,
-    sample: int | None = None,
 ) -> tuple[list[_NumberedGroup], list[str]]:
-    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 → 묶음마다 limit →
-    표 전체에서 sample개 무작위 뽑기다."""
+    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 → 묶음마다 limit이다."""
     steps: list[str] = []
     groups = _numbered_groups(table)
     if rows is not None:
@@ -564,23 +564,40 @@ def _select_numbered(
             raise TableError("limit은 1 이상이어야 한다")
         groups = [(t, rs[:limit]) for t, rs in groups]
         steps.append(f"앞 {limit}개" if len([1 for _t, rs in groups if rs]) <= 1 else f"묶음마다 앞 {limit}개")
-    if sample is not None:
-        if sample < 1:
-            raise TableError("sample은 1 이상이어야 한다")
-        numbers = [number for _t, rs in groups for number, _row in rs]
-        chosen = set(random.sample(numbers, min(sample, len(numbers))))  # 번호로 고르니 행 순서·묶음은 그대로다
-        groups = [(t, [item for item in rs if item[0] in chosen]) for t, rs in groups]
-        steps.append(f"{len(numbers)}개 중 무작위 {len(chosen)}개")
     return [(t, rs) for t, rs in groups if rs], steps
 
 
-def select_rows(table: WorkTable, *, columns: Sequence[str] | None = None, **options: Any) -> WorkTable:
+# 행을 줄이는 `_select_numbered` 옵션. 뽑은 표를 이것으로 더 거르면 뽑기 전 후보(`sample_pool`)와 어긋나므로 버린다.
+_NARROWING_OPTIONS = ("rows", "exclude_rows", "where", "distinct_by", "limit")
+
+
+def select_rows(
+    table: WorkTable, *, columns: Sequence[str] | None = None, sample: int | None = None, **options: Any
+) -> WorkTable:
     """`table_query`의 엔진. 조건에 맞는 행으로 새 표를 만든다(원래 표는 그대로). 표·묶음 요약은 버리고
     `steps`에 조건을 덧붙인다. 옵션은 `_select_numbered`와 같고, `columns`(칸 보이는 이름 목록)를 주면 그 칸만
-    글자 출력에 보인다."""
+    글자 출력에 보인다.
+
+    `sample`은 위를 다 건 뒤 남은 행에서 그 수만큼 무작위로 뽑는다(행 순서·묶음은 그대로). 뽑은 표는 뽑기 전 후보를
+    `sample_pool`에 남긴다. 뽑은 표에 그 행 수 이상을 다시 뽑으라 하면 그 안에서 고를 게 없으니 "다시 뽑기"로 보고
+    후보 전체에서 뽑는다(더 적게면 보이는 행 안에서 고른다 — "이 셋 중에 하나")."""
+    if sample is not None:
+        if sample < 1:
+            raise TableError("sample은 1 이상이어야 한다")
+        numbered = options.get("rows") is not None or options.get("exclude_rows") is not None  # 번호는 보이는 표의 것
+        if table.sample_pool is not None and sample >= table.row_count and not numbered:
+            table = table.sample_pool
     groups, steps = _select_numbered(table, **options)
     derived = derive_table(table, [Group(title, tuple(row for _n, row in rs)) for title, rs in groups], steps=steps)
-    return derived if columns is None else _show_columns(derived, columns)
+    if columns is not None:
+        derived = _show_columns(derived, columns)
+    if sample is None:
+        narrowed = any(options.get(name) for name in _NARROWING_OPTIONS)
+        return replace(derived, sample_pool=None) if narrowed else derived
+    count = derived.row_count
+    chosen = set(random.sample(range(1, count + 1), min(sample, count)))
+    picked = keep_rows(derived, lambda number, _row: number in chosen, steps=[f"{count}개 중 무작위 {len(chosen)}개"])
+    return replace(picked, sample_pool=replace(derived, sample_pool=None))
 
 
 def concat_tables(first: WorkTable, second: WorkTable, titles: Sequence[str]) -> WorkTable:
@@ -599,7 +616,7 @@ def concat_tables(first: WorkTable, second: WorkTable, titles: Sequence[str]) ->
         f"{title.strip()}: {' · '.join(table.steps)}" if table.steps else title.strip()
         for title, table in zip(titles, (first, second), strict=True)
     )
-    return replace(merged, steps=steps)
+    return replace(merged, steps=steps, sample_pool=None)
 
 
 def _show_columns(table: WorkTable, labels: Sequence[str]) -> WorkTable:

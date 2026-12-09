@@ -29,6 +29,7 @@ from core.tables import (
     extend_table,
     parse_table_arg,
     peek_rows,
+    pick_numbers,
     render_text,
     resolve_table_arg,
     row_at,
@@ -686,6 +687,41 @@ def test_sample_larger_than_the_table_keeps_every_row() -> None:
     assert out.steps[-1] == "5개 중 무작위 5개"
     with pytest.raises(TableError, match="sample"):
         select_rows(_score_table(), sample=0)
+
+
+def test_resampling_a_sampled_table_draws_from_the_candidates_again() -> None:
+    picked = select_rows(_score_table(), sample=2)
+    seen: set[str] = set()
+    for _ in range(100):
+        again = select_rows(picked, sample=2)
+        assert again.row_count == 2 and again.steps[-1] == "5개 중 무작위 2개"
+        assert again.steps.count("5개 중 무작위 2개") == 1  # 뽑기 단계가 쌓이지 않는다
+        seen.update(_songs(again))
+    assert seen == {"A", "B", "C", "D", "E"}
+    # 보이는 수보다 적게 뽑으면 그 안에서 고른다("이 둘 중에 하나")
+    for _ in range(30):
+        assert _songs(select_rows(picked, sample=1))[0] in _songs(picked)
+
+
+def test_resampling_keeps_the_conditions_of_the_first_pick() -> None:
+    picked = select_rows(_score_table(), where=[_where("상수", "==", 15.0)], columns=["곡"], sample=1)
+    seen: set[str] = set()
+    for _ in range(60):
+        picked = select_rows(picked, sample=1)
+        seen.update(_songs(picked))
+    assert seen == {"D", "E"}
+    column = picked.column_by_label("점수")
+    assert column is not None and column.hidden_in_text  # "곡만"도 그대로다
+
+
+def test_sample_pool_is_dropped_when_rows_are_narrowed_afterwards() -> None:
+    picked = select_rows(_score_table(), sample=3)
+    assert select_rows(picked, sort="점수").sample_pool is not None  # 줄 세우기만 하면 남는다
+    assert extend_table(picked, [Column(name="v", label="버전")], lambda _row: {"v": cell("X")}).sample_pool is not None
+    assert select_rows(picked, limit=1).sample_pool is None
+    assert select_rows(picked, where=[_where("상수", ">", 0)]).sample_pool is None
+    assert pick_numbers(picked, [1]).sample_pool is None
+    assert concat_tables(picked, picked, ("앞", "뒤")).sample_pool is None
 
 
 def test_group_by_regroups_by_value_descending_with_shown_text_as_title() -> None:

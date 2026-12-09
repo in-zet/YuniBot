@@ -26,6 +26,8 @@ class Scenario:
     must_not_say: tuple[str, ...] = ()
     # 대화 스레드 안의 지침처럼 프롬프트 맥락에 더 넣을 글(튜토리얼 DM 대화 시험용).
     context: str = ""
+    # 답에 표시물(표)이 실제로 붙어야 한다 — 도구를 불러도 `[[no_table]]`로 빠질 수 있다.
+    must_attach: bool = False
 
 
 
@@ -465,13 +467,16 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         name="표/랜덤 세 곡", question="14+ 마스터에서 랜덤으로 3곡 뽑아줘",
         must_call=("table_query",), must_args=(("table_query", "sample", "3"),),
+        must_attach=True,
     ),
     Scenario(
         name="표/랜덤 하나", question="15.0 상수 곡 중에 아무거나 하나 골라줘",
         must_call=("table_query",), must_args=(("table_query", "sample", "1"),),
+        must_attach=True,
     ),
     Scenario(
         name="표/랜덤 폴더", question="연습 폴더에서 두 곡 랜덤으로 뽑아줘",
         must_call=("folders_show_folder", "table_query"), must_args=(("table_query", "sample", "2"),),
+        must_attach=True,
     ),
 )

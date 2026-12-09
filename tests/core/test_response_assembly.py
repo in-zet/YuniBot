@@ -3,7 +3,7 @@ import dataclasses
 from core.agent import AgentTurnResult
 from core.numeric_check import extract_numbers, flatten_numbers
 from core.response_assembly import assemble_response
-from core.tables import RowRef, TableBuilder, cell
+from core.tables import RowRef, TableBuilder, cell, select_rows
 from core.tool_types import Display
 
 
@@ -194,3 +194,16 @@ def test_a_table_consumed_by_a_mutating_tool_is_not_drawn() -> None:
 
 def test_consuming_an_earlier_table_does_not_hide_the_last_one() -> None:
     assert len(assemble_response(_table_result(consumed_table_ids=["t1"])).displays) == 1
+
+
+def test_assemble_response_attaches_a_sampled_table_even_with_no_table_tag() -> None:
+    # 2026-12-10: 유니가 "표를 확인해 봐"라고 하면서 `[[no_table]]`을 넣어 뽑힌 곡이 안 보였다.
+    builder = TableBuilder(subject="p1", unit="채보")
+    builder.column("song", "곡", bare=True)
+    for key in ("A", "B", "C"):
+        builder.row(RowRef("chunithm.chart", key), {"song": cell(key)})
+    table = builder.build()
+    sampled = select_rows(table, sample=1)
+    for last, attached in ((sampled, 1), (table, 0)):
+        result = AgentTurnResult(text="[[no_table]]\n뽑았어.", last_table_id="t1", last_table=last)
+        assert len(assemble_response(result).displays) == attached

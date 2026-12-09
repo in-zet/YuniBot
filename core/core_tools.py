@@ -169,7 +169,8 @@ async def table_query(
     sort="상수", descending, distinct_by="작곡가"). 채보 표를 곡 단위 행으로 바꾸는 것은 `songs_of`다.
     sample은 무작위로 뽑을 행 수다("랜덤 3곡"이면 3, "아무거나 하나"면 1). 랜덤·무작위·뽑아 달라는 말은 번호를 직접
     고르지 말고 반드시 sample로 한다. 다른 조건을 다 건 뒤 남은 행에서 중복 없이 뽑고, 같이 준 sort 순서로 보인다.
-    "다시 뽑아"는 뽑힌 결과 표가 아니라 뽑기 전의 표에 다시 건다."""
+    "다시 뽑아"·"다시"는 직전에 뽑은 표에 같은 개수로 sample을 다시 준다 — 코드가 뽑기 전 후보 전체에서 새로 뽑는다.
+    검색 도구를 다시 부를 필요가 없다."""
     assert isinstance(table, WorkTable)
     try:
         _guard_numbers(ctx, table, rows, exclude_rows)
