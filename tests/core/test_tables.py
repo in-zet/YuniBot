@@ -657,6 +657,37 @@ def test_limit_applies_per_group() -> None:
         select_rows(_score_table(), limit=0)
 
 
+def test_sample_picks_from_the_whole_table_without_repeats_keeping_order() -> None:
+    table = _score_table()
+    seen: set[str] = set()
+    for _ in range(100):
+        songs = _songs(select_rows(table, sample=2))
+        assert len(songs) == 2 and songs == sorted(songs)  # 원래 순서(A~E), 중복 없음
+        seen.update(songs)
+    assert seen == {"A", "B", "C", "D", "E"}
+    assert select_rows(table, sample=2).steps[-1] == "5개 중 무작위 2개"
+    assert table.row_count == 5  # 원래 표는 그대로
+
+
+def test_sample_comes_after_filters_and_limit() -> None:
+    table = _score_table()
+    for _ in range(30):
+        picked = select_rows(table, where=[_where("상수", "==", 15.0)], sample=1)
+        assert _songs(picked)[0] in {"D", "E"}
+        assert [g.title for g in picked.groups] == ["15.0"]  # 빈 묶음은 버린다
+        top = select_rows(table, group_by="", sort="점수", descending=True, limit=3, sample=2)
+        assert set(_songs(top)) <= {"C", "A", "D"}
+        assert _songs(top) == [s for s in ["C", "A", "D"] if s in _songs(top)]  # 정렬 순서를 지킨다
+
+
+def test_sample_larger_than_the_table_keeps_every_row() -> None:
+    out = select_rows(_score_table(), sample=10)
+    assert _songs(out) == ["A", "B", "C", "D", "E"]
+    assert out.steps[-1] == "5개 중 무작위 5개"
+    with pytest.raises(TableError, match="sample"):
+        select_rows(_score_table(), sample=0)
+
+
 def test_group_by_regroups_by_value_descending_with_shown_text_as_title() -> None:
     out = select_rows(_score_table(), group_by="상수", sort="점수", descending=True)
     assert [g.title for g in out.groups] == ["15.5", "15.0"]

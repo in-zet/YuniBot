@@ -1,6 +1,7 @@
 # core/tables.py
 from __future__ import annotations
 
+import random
 import re
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
@@ -490,8 +491,10 @@ def _select_numbered(
     group_by: str | None = None,
     group_step: str | None = None,
     distinct_by: str | None = None,
+    sample: int | None = None,
 ) -> tuple[list[_NumberedGroup], list[str]]:
-    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 → 묶음마다 limit이다."""
+    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 → 묶음마다 limit →
+    표 전체에서 sample개 무작위 뽑기다."""
     steps: list[str] = []
     groups = _numbered_groups(table)
     if rows is not None:
@@ -561,6 +564,13 @@ def _select_numbered(
             raise TableError("limit은 1 이상이어야 한다")
         groups = [(t, rs[:limit]) for t, rs in groups]
         steps.append(f"앞 {limit}개" if len([1 for _t, rs in groups if rs]) <= 1 else f"묶음마다 앞 {limit}개")
+    if sample is not None:
+        if sample < 1:
+            raise TableError("sample은 1 이상이어야 한다")
+        numbers = [number for _t, rs in groups for number, _row in rs]
+        chosen = set(random.sample(numbers, min(sample, len(numbers))))  # 번호로 고르니 행 순서·묶음은 그대로다
+        groups = [(t, [item for item in rs if item[0] in chosen]) for t, rs in groups]
+        steps.append(f"{len(numbers)}개 중 무작위 {len(chosen)}개")
     return [(t, rs) for t, rs in groups if rs], steps
 
 

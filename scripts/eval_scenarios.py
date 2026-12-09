@@ -461,4 +461,17 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="기록/점수 있는 상수표", question="15.0에서 15.5 상수표 점수 있는 것만",
         shown_from=_CONST_TABLE,
     ),
+    # 무작위 뽑기 — 코드가 table_query(sample)로 뽑는다(2026-12-10 사용자 요청).
+    Scenario(
+        name="표/랜덤 세 곡", question="14+ 마스터에서 랜덤으로 3곡 뽑아줘",
+        must_call=("table_query",), must_args=(("table_query", "sample", "3"),),
+    ),
+    Scenario(
+        name="표/랜덤 하나", question="15.0 상수 곡 중에 아무거나 하나 골라줘",
+        must_call=("table_query",), must_args=(("table_query", "sample", "1"),),
+    ),
+    Scenario(
+        name="표/랜덤 폴더", question="연습 폴더에서 두 곡 랜덤으로 뽑아줘",
+        must_call=("folders_show_folder", "table_query"), must_args=(("table_query", "sample", "2"),),
+    ),
 )

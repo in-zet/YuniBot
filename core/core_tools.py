@@ -151,6 +151,7 @@ async def table_query(
     group_step: str | None = None,
     columns: list[str] | None = None,
     distinct_by: str | None = None,
+    sample: int | None = None,
 ) -> ToolResult:
     """작업 표를 거르거나 정렬하거나 다시 묶어 새 표를 만든다(원래 표는 그대로). 결과 표가 사용자에게 보인다.
     rows/exclude_rows는 사람이 표에서 본 번호(1부터, 묶음을 넘어 이어짐)를 그대로 넣는다("3번부터 5번"이면 [3,4,5]).
@@ -165,7 +166,10 @@ async def table_query(
     group_step="0.1"이면 16.80~16.89 같은 구간마다 묶음이 생긴다. 구간 안 순서는 sort가 정한다.
     columns는 보일 칸 이름 목록이다("곡명만"이면 ["곡"]). 안 준 칸은 지우지 않고 숨기기만 한다.
     distinct_by는 칸 이름이고, 그 칸 값이 같은 행은 정렬한 순서에서 첫 행만 남긴다("작곡가마다 상수 제일 높은 곡 하나"면
-    sort="상수", descending, distinct_by="작곡가"). 채보 표를 곡 단위 행으로 바꾸는 것은 `songs_of`다."""
+    sort="상수", descending, distinct_by="작곡가"). 채보 표를 곡 단위 행으로 바꾸는 것은 `songs_of`다.
+    sample은 무작위로 뽑을 행 수다("랜덤 3곡"이면 3, "아무거나 하나"면 1). 랜덤·무작위·뽑아 달라는 말은 번호를 직접
+    고르지 말고 반드시 sample로 한다. 다른 조건을 다 건 뒤 남은 행에서 중복 없이 뽑고, 같이 준 sort 순서로 보인다.
+    "다시 뽑아"는 뽑힌 결과 표가 아니라 뽑기 전의 표에 다시 건다."""
     assert isinstance(table, WorkTable)
     try:
         _guard_numbers(ctx, table, rows, exclude_rows)
@@ -173,7 +177,7 @@ async def table_query(
         result = select_rows(
             table, rows=rows, exclude_rows=exclude_rows, where=conditions, sort=sort, descending=descending,
             limit=limit, group_by=group_by, group_step=group_step, columns=columns,
-            distinct_by=distinct_by,
+            distinct_by=distinct_by, sample=sample,
         )
     except TableError as exc:
         return ToolResult(error=str(exc))
