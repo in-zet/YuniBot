@@ -481,6 +481,16 @@ def _parse_step(column: Column, text: str) -> Decimal:
     return step
 
 
+def _check_comparable(table: WorkTable, other: WorkTable) -> None:
+    """다른 표의 행으로 거를 수 있는지. 행은 가리키는 것(`RowRef`)이 같으면 같은 행이다."""
+    if table.game and other.game and table.game != other.game:
+        raise TableError("다른 게임의 표로는 거를 수 없다")
+    kinds, other_kinds = {row.ref.kind for row in table.rows}, {row.ref.kind for row in other.rows}
+    if kinds and other_kinds and not kinds & other_kinds:
+        # 그냥 두면 하나도 안 맞아 "아무것도 안 빠진 표"가 정상처럼 나간다.
+        raise TableError("두 표의 행 단위가 달라 맞춰 볼 수 없다(곡 표와 채보 표 등) — `songs_of`나 `charts_of`로 같은 단위로 바꾼 뒤 거른다")
+
+
 def _select_numbered(
     table: WorkTable,
     *,
@@ -493,8 +503,11 @@ def _select_numbered(
     group_by: str | None = None,
     group_step: str | None = None,
     distinct_by: str | None = None,
+    exclude_table: WorkTable | None = None,
+    only_table: WorkTable | None = None,
 ) -> tuple[list[_NumberedGroup], list[str]]:
-    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 → 묶음마다 limit이다."""
+    """거르기·정렬 엔진. 순서는 번호 고르기 → where → 다른 표로 거르기 → 다시 묶기 → 정렬 → 칸 값이 겹치는 행 줄이기 →
+    묶음마다 limit이다."""
     steps: list[str] = []
     groups = _numbered_groups(table)
     if rows is not None:
@@ -514,6 +527,14 @@ def _select_numbered(
             for t, rs in groups
         ]
         steps.append(_condition_step(condition))
+    for other, keep_listed in ((exclude_table, False), (only_table, True)):
+        if other is None:
+            continue
+        _check_comparable(table, other)
+        listed = {row.ref for row in other.rows}
+        groups = [(t, [item for item in rs if (item[1].ref in listed) == keep_listed]) for t, rs in groups]
+        name = " → ".join(other.steps) or "다른 표"
+        steps.append(f"{name}에 있는 것만" if keep_listed else f"{name}에 있는 것 뺌")
     if group_step is not None and group_by is None:
         raise TableError("group_step은 group_by에 칸 이름을 줄 때만 쓴다")
     sort_column = None if sort is None else _column_by_label(table, sort)
@@ -568,7 +589,7 @@ def _select_numbered(
 
 
 # 행을 줄이는 `_select_numbered` 옵션. 뽑은 표를 이것으로 더 거르면 뽑기 전 후보(`sample_pool`)와 어긋나므로 버린다.
-_NARROWING_OPTIONS = ("rows", "exclude_rows", "where", "distinct_by", "limit")
+_NARROWING_OPTIONS = ("rows", "exclude_rows", "where", "exclude_table", "only_table", "distinct_by", "limit")
 
 
 def select_rows(

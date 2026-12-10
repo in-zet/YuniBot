@@ -152,6 +152,8 @@ async def table_query(
     columns: list[str] | None = None,
     distinct_by: str | None = None,
     sample: int | None = None,
+    exclude_table: TableRef | None = None,
+    only_table: TableRef | None = None,
 ) -> ToolResult:
     """작업 표를 거르거나 정렬하거나 다시 묶어 새 표를 만든다(원래 표는 그대로). 결과 표가 사용자에게 보인다.
     rows/exclude_rows는 사람이 표에서 본 번호(1부터, 묶음을 넘어 이어짐)를 그대로 넣는다("3번부터 5번"이면 [3,4,5]).
@@ -170,15 +172,21 @@ async def table_query(
     sample은 무작위로 뽑을 행 수다("랜덤 3곡"이면 3, "아무거나 하나"면 1). 랜덤·무작위·뽑아 달라는 말은 번호를 직접
     고르지 말고 반드시 sample로 한다. 다른 조건을 다 건 뒤 남은 행에서 중복 없이 뽑고, 같이 준 sort 순서로 보인다.
     "다시 뽑아"·"다시"는 직전에 뽑은 표에 같은 개수로 sample을 다시 준다 — 코드가 뽑기 전 후보 전체에서 새로 뽑는다.
-    검색 도구를 다시 부를 필요가 없다."""
+    검색 도구를 다시 부를 필요가 없다.
+    exclude_table은 다른 표 id이고 그 표에 있는 행을 뺀다. only_table은 반대로 그 표에도 있는 행만 남긴다. 폴더·베스트
+    같은 목록을 빼거나 겹치는 것을 찾을 때 그 목록의 표를 만들어 id를 준다("랜덤1 폴더에 있는 건 빼고 50개" →
+    `show_folder`의 표를 exclude_table에, sample=50). 번호나 곡 이름을 하나씩 대지 않는다. 채보 표끼리는 채보(곡+난이도)로
+    맞춘다."""
     assert isinstance(table, WorkTable)
+    assert exclude_table is None or isinstance(exclude_table, WorkTable)
+    assert only_table is None or isinstance(only_table, WorkTable)
     try:
         _guard_numbers(ctx, table, rows, exclude_rows)
         conditions = await _parse_where(ctx, table, where)
         result = select_rows(
             table, rows=rows, exclude_rows=exclude_rows, where=conditions, sort=sort, descending=descending,
             limit=limit, group_by=group_by, group_step=group_step, columns=columns,
-            distinct_by=distinct_by, sample=sample,
+            distinct_by=distinct_by, sample=sample, exclude_table=exclude_table, only_table=only_table,
         )
     except TableError as exc:
         return ToolResult(error=str(exc))

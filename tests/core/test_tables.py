@@ -724,6 +724,45 @@ def test_sample_pool_is_dropped_when_rows_are_narrowed_afterwards() -> None:
     assert concat_tables(picked, picked, ("앞", "뒤")).sample_pool is None
 
 
+def test_exclude_table_and_only_table_match_rows_by_what_they_point_to() -> None:
+    table = _score_table()
+    listed = select_rows(table, rows=[2, 4])  # B, D
+    listed = dataclasses.replace(listed, steps=("연습 폴더",))
+    out = select_rows(table, exclude_table=listed)
+    assert _songs(out) == ["A", "C", "E"] and out.steps[-1] == "연습 폴더에 있는 것 뺌"
+    assert [g.title for g in out.groups] == ["15.5", "15.0"]
+    only = select_rows(table, only_table=listed)
+    assert _songs(only) == ["B", "D"] and only.steps[-1] == "연습 폴더에 있는 것만"
+    assert table.row_count == 5
+    # 먼저 빼고 나서 정렬·limit이 걸린다
+    top = select_rows(table, group_by="", sort="점수", descending=True, limit=2, exclude_table=select_rows(table, rows=[3]))
+    assert _songs(top) == ["A", "D"]
+
+
+def test_exclude_table_stays_excluded_when_picking_again() -> None:
+    table = _score_table()
+    picked = select_rows(table, exclude_table=select_rows(table, rows=[1, 2, 3]), sample=1)
+    seen: set[str] = set()
+    for _ in range(60):
+        picked = select_rows(picked, sample=1)
+        seen.update(_songs(picked))
+    assert seen == {"D", "E"}
+
+
+def test_exclude_table_rejects_a_table_of_another_unit_or_game() -> None:
+    table = _score_table()
+    builder = TableBuilder(subject="p1", unit="곡")
+    builder.column("song", "곡", bare=True)
+    builder.row(RowRef("chunithm.song", "A"), {"song": cell("A")})
+    with pytest.raises(TableError, match="단위"):
+        select_rows(table, exclude_table=builder.build())
+    with pytest.raises(TableError, match="게임"):
+        select_rows(dataclasses.replace(table, game="chunithm"), only_table=dataclasses.replace(table, game="maimai"))
+    empty = select_rows(table, where=[_where("상수", ">", 99)])
+    assert _songs(select_rows(table, exclude_table=empty)) == ["A", "B", "C", "D", "E"]
+    assert _songs(select_rows(table, only_table=empty)) == []
+
+
 def test_group_by_regroups_by_value_descending_with_shown_text_as_title() -> None:
     out = select_rows(_score_table(), group_by="상수", sort="점수", descending=True)
     assert [g.title for g in out.groups] == ["15.5", "15.0"]

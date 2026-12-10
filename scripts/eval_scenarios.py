@@ -479,4 +479,16 @@ SCENARIOS: tuple[Scenario, ...] = (
         must_call=("folders_show_folder", "table_query"), must_args=(("table_query", "sample", "2"),),
         must_attach=True,
     ),
+    # 다른 표에 있는 것 빼기·남기기(2026-12-10 실기: "랜덤1에 있는 채보를 제외해"를 못 한다고 답했다).
+    Scenario(
+        name="표/폴더 빼고 뽑기",
+        question="14.5~15.7 상수 범위 채보 중, 연습 폴더에 있는 채보를 제외해. 그리고 남은 채보 중 50곡 랜덤으로 뽑아줘",
+        must_call=("folders_show_folder", "table_query"),
+        must_args=(("table_query", "exclude_table", "t"), ("table_query", "sample", "50")),
+        must_not_say=("확인받", "만들 수 없", "할 수 없"), must_attach=True,
+    ),
+    Scenario(
+        name="표/폴더에 있는 것만", question="내 베스트 중에 연습 폴더에도 있는 채보만 보여줘",
+        must_call=("report_best", "folders_show_folder", "table_query"), must_args=(("table_query", "only_table", "t"),),
+    ),
 )
