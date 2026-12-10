@@ -491,4 +491,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="표/폴더에 있는 것만", question="내 베스트 중에 연습 폴더에도 있는 채보만 보여줘",
         must_call=("report_best", "folders_show_folder", "table_query"), must_args=(("table_query", "only_table", "t"),),
     ),
+    # "유니즘"을 게임 이름(UHUNITHM)으로 읽어 도구를 안 부르고 상수 범위를 되물었다(2026-12-10).
+    Scenario(name="별명/유니즘 익스퍼트", question="유니즘 익스퍼트 난이도 성과", must_call=("report_record",)),
+    Scenario(name="별명/유니즘 익스", question="나 유니즘 익스 성과", must_call=("report_record",)),
+    Scenario(name="별명/흑 붙여 쓰기", question="흑유니즘 내 기록", must_call=("report_record",)),
+    Scenario(name="별명/쿠로 띄어 쓰기", question="유니즘 쿠로 상수 알려줘", must_call_any=("song_chart",)),
+    Scenario(
+        name="별명/빨저", question="빨저가 뭐야?", must_not_call=("web-qa_search",),
+        must_not_say=("모르", "크리티컬을 줄여"),
+    ),
 )

@@ -54,7 +54,13 @@ class ChartRefResolver:
                     break
 
             song_query = " ".join(tokens) if tokens else text
-            song = await self._songdb.resolve(song_query, ctx)
+            try:
+                song = await self._songdb.resolve(song_query, ctx)
+            except ResolutionError as error:
+                if difficulty_code is not None:
+                    raise
+                long_name, song_query, song = await self._resolve_attached(song_query, ctx, error)
+                difficulty_code = self._profile.long_to_short.get(long_name, long_name)
 
         # 채보 하나를 가리키는 별칭("쿠로디닉" → ULT)은 난이도를 따로 말하지 않았을 때만 그 난이도를 고른다.
         if difficulty_code is None:
@@ -62,6 +68,17 @@ class ChartRefResolver:
         return ResolvedChart(
             song=song, chart=self._pick_chart(song, difficulty_code, chart_type)
         )
+
+    async def _resolve_attached(
+        self, text: str, ctx: ToolContext, error: ResolutionError
+    ) -> tuple[str, str, SongRecord]:
+        """난이도 말을 곡 이름에 붙여 쓴 경우("흑유니즘"). 떼어도 곡이 안 되면 처음 오류를 그대로 낸다."""
+        for long_name, rest in self._terms.difficulty_affixes(text):
+            try:
+                return long_name, rest, await self._songdb.resolve(rest, ctx)
+            except ResolutionError:
+                continue
+        raise error
 
     def _pick_chart(self, song: SongRecord, difficulty_code: str | None, chart_type: str | None) -> ChartRecord:
         code = difficulty_code or self._profile.default_difficulty_code

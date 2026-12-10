@@ -166,6 +166,14 @@ async def test_explain_linked_verse_by_korean_aliases(terms: TermsService) -> No
         assert "나무위키" in explanation.source
 
 
+async def test_justice_words(terms: TermsService) -> None:
+    """"저스"라고만 하면 저스티스 크리티컬, "빨저"는 저스티스다(2026-12-10 사용자 결정)."""
+    for alias, canonical in (("저스", "저스티스 크리티컬"), ("저스크리", "저스티스 크리티컬"), ("빨저", "저스티스")):
+        explanation = await terms.explain(alias, _CTX)
+        assert explanation is not None and explanation.canonical == canonical
+        assert explanation.category_label == "판정"
+
+
 async def test_explain_unknown_term_returns_none(terms: TermsService) -> None:
     assert await terms.explain("이런용어는없다", _CTX) is None
 

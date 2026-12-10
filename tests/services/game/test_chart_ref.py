@@ -174,3 +174,21 @@ async def test_maimai_utage_song_without_difficulty_gets_its_only_chart(maimai_r
     resolved = await maimai_resolver.resolve("[宴]Party", _CTX)
 
     assert resolved.chart.difficulty == "UTA"
+
+
+@pytest.mark.parametrize("raw", ["흑유니즘", "유니즘흑", "흑 유니즘", "유니즘 흑", "유니즘 쿠로", "유니즘쿠로"])
+async def test_black_words_mean_ultima(resolver: ChartRefResolver, raw: str) -> None:
+    resolved = await resolver.resolve(raw, _CTX)
+    assert resolved.song.title == "YOUNITHM"
+    assert resolved.chart.difficulty == "ULT"
+
+
+@pytest.mark.parametrize("word", ["익스", "익퍼", "익스퍼", "익스퍼트"])
+async def test_short_korean_expert_words(resolver: ChartRefResolver, word: str) -> None:
+    resolved = await resolver.resolve(f"유니즘 {word}", _CTX)
+    assert resolved.chart.difficulty == "EXP"
+
+
+async def test_attached_black_word_on_unknown_name_keeps_the_original_error(resolver: ChartRefResolver) -> None:
+    with pytest.raises(ResolutionError):
+        await resolver.resolve("흑없는곡이름", _CTX)

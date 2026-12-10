@@ -65,7 +65,7 @@
   aliases: [마스, 마스터, MAS]
 - canonical: "EXPERT"
   category: difficulty
-  aliases: [엑스퍼, 엑스퍼트, EXP]
+  aliases: [엑스퍼, 엑스퍼트, 익스, 익퍼, 익스퍼, 익스퍼트, EXP]
 - canonical: "ADVANCED"
   category: difficulty
   aliases: [어드, 어드밴스, 어드밴스드, ADV]
@@ -74,7 +74,9 @@
   aliases: [베이직, BAS]
 - canonical: "ULTIMA"
   category: difficulty
-  aliases: [울티마, 얼티마, ULT]
+  aliases: [울티마, 얼티마, ULT, 흑, 쿠로]
+  # 곡 이름에 붙여 써도 되는 말("흑유니즘", "유니즘쿠로").
+  affixes: [흑, 쿠로]
 - canonical: "WORLD'S END"
   category: difficulty
   aliases: [월드엔드, 월엔, WE]
@@ -95,8 +97,12 @@
 # "미확인 사항" 참고. 랭크/난이도/램프는 이미 확인된 값 용어라 손대지 않았다).
 - canonical: "저스티스 크리티컬"
   category: judgment
-  aliases: [JC, 저크]
+  aliases: [JC, 저크, 저스크리, 저스]
   meaning: 가장 높은 단계의 판정. 만점(AJC)을 받으려면 모든 노트를 이 판정으로 쳐야 한다.
+- canonical: "저스티스"
+  category: judgment
+  aliases: [J, 빨저]
+  meaning: 저스티스 크리티컬 바로 아래 판정. 올 저스티스는 되지만 만점(AJC)은 아니게 된다.
 - canonical: "안미츠"
   category: technique
   aliases: [비비기]

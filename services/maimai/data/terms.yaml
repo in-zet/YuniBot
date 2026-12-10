@@ -64,7 +64,7 @@
   aliases: [마스, 마스터, MAS]
 - canonical: "EXPERT"
   category: difficulty
-  aliases: [엑스퍼, 엑스퍼트, EXP]
+  aliases: [엑스퍼, 엑스퍼트, 익스, 익퍼, 익스퍼, 익스퍼트, EXP]
 - canonical: "ADVANCED"
   category: difficulty
   aliases: [어드, 어드밴스, 어드밴스드, ADV]

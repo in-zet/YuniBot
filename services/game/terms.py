@@ -115,6 +115,8 @@ class _Entry:
     aliases: tuple[str, ...]
     meaning: str | None = None
     source: str | None = None
+    # 곡 이름에 띄우지 않고 붙여 써도 난이도로 읽는 말(난이도 항목만).
+    affixes: tuple[str, ...] = ()
 
 
 def _load_entries(data_path: Path) -> list[_Entry]:
@@ -127,6 +129,7 @@ def _load_entries(data_path: Path) -> list[_Entry]:
             aliases=tuple(item.get("aliases") or ()),
             meaning=item.get("meaning"),
             source=item.get("source"),
+            affixes=tuple(item.get("affixes") or ()),
         )
         for item in raw
     ]
@@ -296,6 +299,17 @@ class TermsService:
         문자열로 바꾼다. 모르면 None(ChartRef 해석기가 "이 토큰은 난이도가 아니라
         곡 이름의 일부"로 되돌릴 수 있게)."""
         return self._difficulty_aliases.get(text.strip().lower())
+
+    def difficulty_affixes(self, text: str) -> list[tuple[str, str]]:
+        """곡 이름 앞이나 뒤에 붙은 난이도 말을 떼어 본 (정식 난이도, 남은 글)들. 실제 곡인지는 부르는 쪽이 본다."""
+        splits: list[tuple[str, str]] = []
+        for entry in self._entries:
+            for affix in entry.affixes:
+                if text.startswith(affix):
+                    splits.append((entry.canonical, text[len(affix) :].strip()))
+                if text.endswith(affix):
+                    splits.append((entry.canonical, text[: -len(affix)].strip()))
+        return [(name, rest) for name, rest in splits if rest]
 
     async def resolve_lamp(self, raw: str, ctx: ToolContext) -> ResolvedLamp:
         canonical = self._lamp_aliases.get(raw.strip().lower())
