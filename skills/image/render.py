@@ -721,23 +721,29 @@ _EXTRA_EMPTY = "-"  # 범용 칸의 값이 없을 때 — 빈칸이면 "없는 �
 
 @dataclass(frozen=True, slots=True)
 class Shown:
-    """그릴 칸. `names`는 정해진 칸 중 그릴 것(곡은 늘 든다), `extras`는 범용 칸(표의 칸 순서)."""
+    """그릴 칸. `names`는 정해진 칸 중 그릴 것(곡은 늘 든다), `extras`는 값이 하나라도 있는 범용 칸(표의 칸 순서)."""
 
     names: frozenset[str]
     extras: tuple[Column, ...]
+
+
+def _blank_extra(table: WorkTable, column: Column) -> bool:
+    """모든 행에서 글자가 없는 범용 칸. 그리면 카드마다 "-" 한 줄이 찍힐 뿐이라 뺀다(2026-12-10 사용자 지적: 즐겨찾기
+    표의 `곡 이름(원문)`은 곡 DB에 없는 곡에만 값이 있고, 그 행은 그림에서 빠진다). "기록 없음"처럼 글자가 있으면 그린다."""
+    return column.name not in _SLOT_COLUMNS and not any(row.cell(column.name).text for row in table.rows)
 
 
 def shown_columns(table: WorkTable) -> Shown:
     visible = visible_columns(table)
     return Shown(
         names=frozenset({tc.SONG, *(column.name for column in visible)}),
-        extras=tuple(column for column in visible if column.name not in _SLOT_COLUMNS),
+        extras=tuple(c for c in visible if c.name not in _SLOT_COLUMNS and not _blank_extra(table, c)),
     )
 
 
 def drawn_labels(table: WorkTable) -> list[str]:
     """그림에 그려지는 칸의 보이는 이름. 곡이 숨겨져 있어도 들어간다."""
-    labels = [column.label for column in visible_columns(table)]
+    labels = [column.label for column in visible_columns(table) if not _blank_extra(table, column)]
     song = table.column_by_name(tc.SONG)
     if song is not None and song.label not in labels:
         labels.insert(0, song.label)

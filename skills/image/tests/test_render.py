@@ -786,6 +786,7 @@ def _extras_table(
             tc.RANK: tc.rank_cell("SSS", {"SSS": 1_007_500}),
             tc.LAMP: tc.lamp_cell("ALL JUSTICE"),
             tc.RATING: cell(16.0, "16.00"),
+            tc.SONG_RAW_NAME: tc.text_cell(values.get(tc.SONG_RAW_NAME, "원문 A")),
         }
         builder.row(tc.chart_ref(f"곡 {index}", "MAS"), {name: cells.get(name, EMPTY_CELL) for name in columns})
     return builder.build()
@@ -820,6 +821,22 @@ def test_card_height_grows_one_info_line_per_extra() -> None:
 
     assert one - base == render._INFO_LINE
     assert four - base == 4 * render._INFO_LINE
+
+
+def test_extra_column_with_no_text_in_any_row_is_not_drawn() -> None:
+    table = _extras_table((_NOTES, tc.SONG_RAW_NAME))
+    blank = replace(
+        table,
+        groups=tuple(
+            replace(g, rows=tuple(replace(r, cells={**r.cells, tc.SONG_RAW_NAME: EMPTY_CELL}) for r in g.rows))
+            for g in table.groups
+        ),
+    )
+
+    assert [column.label for column in render.shown_columns(blank).extras] == [_NOTES]
+    assert tc.SONG_RAW_NAME not in render.drawn_labels(blank)
+    assert _height(blank, "card") == _height(_extras_table((_NOTES,)), "card")
+    assert len(render.shown_columns(table).extras) == 2  # 값이 있으면 그린다
 
 
 def test_hidden_extras_do_not_change_the_picture_size() -> None:

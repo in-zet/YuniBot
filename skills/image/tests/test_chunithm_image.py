@@ -245,7 +245,10 @@ async def test_table_image_returns_error_when_extra_columns_do_not_fit(skill: Mo
     builder = TableBuilder(subject=None, unit="채보")
     extras = (tc.NOTE_COUNT, tc.ARTIST, tc.VERSION, tc.LEVEL, tc.SONG_RAW_NAME)
     tc.add_columns(builder, tc.SONG, tc.DIFFICULTY, *extras)
-    builder.row(tc.chart_ref("곡 A", "MAS"), {tc.SONG: tc.song_cell("곡 A"), tc.DIFFICULTY: tc.difficulty_cell("MAS")})
+    filled = {name: tc.text_cell("값") for name in extras}  # 값이 없는 범용 칸은 그리지 않으니 채워야 넘친다
+    builder.row(
+        tc.chart_ref("곡 A", "MAS"), {tc.SONG: tc.song_cell("곡 A"), tc.DIFFICULTY: tc.difficulty_cell("MAS"), **filled}
+    )
     table = replace(builder.build(), id="t1")
     cache = _FakeImageCache()
     ctx = _ctx(songdb=_FakeSongDb(), cache=cache, records=_FakeRecords())
