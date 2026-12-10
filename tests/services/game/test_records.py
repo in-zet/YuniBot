@@ -1292,7 +1292,10 @@ async def test_second_sync_same_day_accumulates_the_whole_day(conn, monkeypatch)
     _, player_id, ctx, service = await _setup(conn)
     await _baseline(service, player_id, ctx, monkeypatch)
     odin = next(pb for pb in _fixture_fetch().best30 if pb.song.title == "Odin")
+    credits = _fixture_fetch().profile.total_credits
+    assert credits is not None
     first = _fixture_fetch()
+    first.profile.total_credits = credits + 3
     first.best30 = _replace_in(first.best30, "Odin", 1_008_000)
     first.recent_scores = [_recent("Odin", "MAS", 1_008_000, datetime(2026, 10, 13, 20, 0, tzinfo=_JST))]
     first_result = await service.save_sync(player_id, snapshot_from_fetch(first), ctx)
@@ -1301,6 +1304,7 @@ async def test_second_sync_same_day_accumulates_the_whole_day(conn, monkeypatch)
 
     _freeze_now(monkeypatch, utc=_T3_UTC, local=datetime(2026, 10, 13, 23, 0, tzinfo=UTC))
     second = _fixture_fetch()
+    second.profile.total_credits = credits + 5
     second.best30 = _replace_in(_replace_in(second.best30, "Odin", 1_008_000), "I Wanna", 1_008_500)
     second.recent_scores = [
         _recent("Odin", "MAS", 1_008_000, datetime(2026, 10, 13, 20, 0, tzinfo=_JST)),
@@ -1319,6 +1323,8 @@ async def test_second_sync_same_day_accumulates_the_whole_day(conn, monkeypatch)
     # 하루 시작 값은 첫 동기화 직전(= 10일 기준점) 것이다.
     assert diff.previous_computed_rating == first_diff.previous_computed_rating
     assert diff.previous_best30_average == first_diff.previous_best30_average
+    assert diff.previous_new20_average == first_diff.previous_new20_average
+    assert diff.previous_total_plays == first_diff.previous_total_plays == credits
 
 
 async def test_accumulation_merges_unchanged_plays_and_drops_ones_that_later_improved(conn, monkeypatch) -> None:

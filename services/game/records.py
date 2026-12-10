@@ -138,12 +138,13 @@ class SyncDiff:
     previous_new20_average: Decimal | None
     # 이번 동기화에서 램프만 오른 채보. 세션 누적에는 넣지 않는다(리포트가 쓰지 않는다).
     lamp_changes: list[LampChange] = field(default_factory=list)
+    previous_total_plays: int | None = None
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class SessionState:
     """한 세션(날짜)에 지금까지 누적된 비교 데이터. 같은 날 다시 동기화하면 이 위에 더해, 리포트가
-    그날 하루치를 보여 준다. `previous_*`는 그 세션을 처음 건드리기 직전의 값이다."""
+    그날 하루치를 보여 준다. `previous_*`는 그 세션을 처음 건드리기 직전 동기화의 값이다."""
 
     previous_computed_rating: Decimal | None
     previous_best30_average: Decimal | None
@@ -151,6 +152,7 @@ class SessionState:
     chart_updates: list[ChartUpdate]
     unchanged_plays: list[UnchangedPlay]
     frame_exits: list[FrameExit]
+    previous_total_plays: int | None = None
 
 
 @dataclass(slots=True, kw_only=True)
@@ -372,8 +374,8 @@ class RecordsService:
         세션 날짜는 동기화 시각이 아니라 최근 플레이 이력의 achieved_at(NET이
         붙여 주는 +09:00 벽시계)으로 정한다."""
         cursor = await self._conn.execute(
-            "SELECT synced_at, computed_rating FROM records_sync_log WHERE player_id = ? AND game = ? "
-            "ORDER BY synced_at DESC LIMIT 1",
+            "SELECT synced_at, computed_rating, best30_average_snapshot, new20_average_snapshot, total_plays "
+            "FROM records_sync_log WHERE player_id = ? AND game = ? ORDER BY synced_at DESC LIMIT 1",
             (player_id, self._game),
         )
         previous_log = await cursor.fetchone()
@@ -424,8 +426,7 @@ class RecordsService:
             else:
                 diff, has_new_plays = await self._apply_with_diff(
                     player_id, snapshot, merged, (best_plays, new_plays), sync_id=sync_id, synced_at=synced_at,
-                    previous_synced_at=datetime.fromisoformat(previous_log["synced_at"]),
-                    previous_computed_rating=_rating_from_str(previous_log["computed_rating"]),
+                    previous_log=previous_log,
                 )
 
             await self._refresh_stored_ratings(player_id)
@@ -495,11 +496,11 @@ class RecordsService:
         *,
         sync_id: str,
         synced_at: datetime,
-        previous_synced_at: datetime,
-        previous_computed_rating: Decimal | None,
+        previous_log: aiosqlite.Row,
     ) -> tuple[SyncDiff, bool]:
         """첫 동기화가 아닐 때: PB를 합쳐 넣으면서 직전 상태와의 비교 데이터를 만든다.
         (diff, 새 플레이가 있었나)를 돌려준다. 커밋은 부르는 쪽(save_sync)이 한다."""
+        previous_synced_at = datetime.fromisoformat(previous_log["synced_at"])
         # 1) 직전 동기화 이후의 최근 플레이만 "이번에 새로 생긴 플레이"로 본다.
         recent_times: dict[ChartKey, list[datetime]] = {}
         recent_scores: dict[ChartKey, list[int]] = {}
@@ -630,9 +631,11 @@ class RecordsService:
         accumulated = await self._accumulate_session_states(
             sessions,
             SessionState(
-                previous_computed_rating=previous_computed_rating,
-                previous_best30_average=average_rating([r.rating for r in previous_best]),
-                previous_new20_average=average_rating([r.rating for r in previous_new]),
+                # 직전 동기화가 남긴 값 그대로다(`rating_deltas`와 같은 출처).
+                previous_computed_rating=_rating_from_str(previous_log["computed_rating"]),
+                previous_best30_average=_rating_from_str(previous_log["best30_average_snapshot"]),
+                previous_new20_average=_rating_from_str(previous_log["new20_average_snapshot"]),
+                previous_total_plays=previous_log["total_plays"],
                 chart_updates=chart_updates,
                 unchanged_plays=unchanged_plays,
                 frame_exits=frame_exits,
@@ -647,6 +650,7 @@ class RecordsService:
             previous_computed_rating=accumulated.previous_computed_rating,
             previous_best30_average=accumulated.previous_best30_average,
             previous_new20_average=accumulated.previous_new20_average,
+            previous_total_plays=accumulated.previous_total_plays,
             lamp_changes=lamp_changes,
         )
         # "새 플레이가 있었다"의 정의는 여기 한 곳뿐이다: 직전 동기화 이후 최근 이력에 새 항목이
@@ -682,6 +686,7 @@ class RecordsService:
             previous_computed_rating=first_previous.previous_computed_rating,
             previous_best30_average=first_previous.previous_best30_average,
             previous_new20_average=first_previous.previous_new20_average,
+            previous_total_plays=first_previous.previous_total_plays,
             chart_updates=sorted(
                 (u for part in parts for u in part.chart_updates),
                 key=lambda u: (u.new_rating is None, -(u.new_rating or Decimal(0)), u.song_title, u.chart_type, u.difficulty),
@@ -1199,6 +1204,7 @@ def merge_session_state(prior: SessionState, part: SessionState) -> SessionState
         previous_computed_rating=prior.previous_computed_rating,
         previous_best30_average=prior.previous_best30_average,
         previous_new20_average=prior.previous_new20_average,
+        previous_total_plays=prior.previous_total_plays,
         chart_updates=list(updates.values()),
         unchanged_plays=list(unchanged.values()),
         frame_exits=list(exits.values()),

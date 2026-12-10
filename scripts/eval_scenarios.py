@@ -500,4 +500,5 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="별명/빨저", question="빨저가 뭐야?", must_not_call=("web-qa_search",),
         must_not_say=("모르", "크리티컬을 줄여"),
     ),
+    Scenario(name="세션/오늘 크레딧 증가", question="오늘 츄니즘 플카 얼마나 증가했니", must_call=("session_get_session",)),
 )

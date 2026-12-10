@@ -1011,18 +1011,20 @@ def _sync_diff(
     updates: list[ChartUpdate] | None = None,
     unchanged: list[UnchangedPlay] | None = None,
     exits: list[FrameExit] | None = None,
+    start: RatingDeltas | None = None,
 ) -> SyncDiff:
+    # 새 플레이 리포트의 이전 값은 그날 시작 값(diff)이다. 기본은 직전 동기화와 같다(그날 첫 동기화).
+    start = start or _DELTAS_SECOND
     return SyncDiff(
         sync_id="sync-1",
         sessions=sessions if sessions is not None else [_S1],
         chart_updates=updates or [],
         unchanged_plays=unchanged or [],
         frame_exits=exits or [],
-        # 리포트는 이 필드들 대신 records.rating_deltas(/프로필·/베스트와 같은 출처)를 쓴다 —
-        # 일부러 _DELTAS_SECOND와 다른 값을 둬서, 숫자가 이쪽에서 새어 나오면 테스트가 잡게 한다.
-        previous_computed_rating=Decimal("15.00"),
-        previous_best30_average=Decimal("15.10"),
-        previous_new20_average=Decimal("15.20"),
+        previous_computed_rating=start.previous_computed_rating,
+        previous_best30_average=start.previous_best30_average,
+        previous_new20_average=start.previous_new20_average,
+        previous_total_plays=start.previous_total_plays,
     )
 
 
@@ -1090,6 +1092,23 @@ async def test_sync_report_shows_only_the_current_credits_without_a_previous_cou
 
     f = _ctx(records=_FakeRecords(diffs={"sync-1": _sync_diff(sessions=[])}, deltas={"me": _DELTAS_SECOND}))
     assert "크레딧" not in _section_content(await skill.on_sync_completed(f.ctx, _payload(has_new_plays=False)))
+
+
+async def test_sync_report_with_new_plays_compares_against_the_start_of_the_day(skill: ModuleType) -> None:
+    """같은 날 두 번째 동기화: 네 숫자 모두 직전 동기화가 아니라 그날 첫 동기화 직전 값과 비교한다(2026-12-10)."""
+    latest = replace(_DELTAS_SECOND, total_plays=1240, previous_total_plays=1237)
+    morning = replace(
+        _DELTAS_SECOND, previous_computed_rating=Decimal("16.80"), previous_best30_average=Decimal("16.90"),
+        previous_new20_average=Decimal("16.70"), previous_total_plays=1230,
+    )
+    f = _ctx(records=_FakeRecords(diffs={"sync-1": _sync_diff(start=morning)}, deltas={"me": latest}))
+
+    section = await skill.on_sync_completed(f.ctx, _payload(has_new_plays=True))
+
+    content = _section_content(section)
+    assert "16.8000 → 16.9400" in content and "1,230 → 1,240  (+10)" in content
+    assert section.data["previous"]["new20_average"] == "16.7000"
+    assert section.data["total_plays"]["change"] == 10
 
 
 async def test_sync_report_with_updates_has_summary_list_and_great_stage(skill: ModuleType) -> None:
@@ -1272,8 +1291,8 @@ async def test_sync_report_without_diff_falls_back_to_current_values(skill: Modu
 
 
 async def test_sync_report_metrics_match_rating_deltas_exactly(skill: ModuleType) -> None:
-    """리포트의 세 지표 현재·직전 값은 /프로필·/베스트와 같은 rating_deltas(동기화 시점 스냅샷)에서
-    온다 — 재계산 쪽(latest_sync_summary, diff.previous_*)과 달라도 rating_deltas를 따른다
+    """리포트의 세 지표 현재값은 /프로필·/베스트와 같은 rating_deltas(동기화 시점 스냅샷)에서
+    온다 — 재계산 쪽(latest_sync_summary)과 달라도 rating_deltas를 따른다
     (예: Chunimaru 덧씌우기 전이라 재계산 신곡20이 비어 있는 경우)."""
     deltas = RatingDeltas(
         computed_rating=Decimal("16.94"), best30_average=Decimal("17.02"), new20_average=Decimal("16.83"),
@@ -1284,7 +1303,7 @@ async def test_sync_report_metrics_match_rating_deltas_exactly(skill: ModuleType
         nickname="펭귄", computed_rating=Decimal("16.94"), best30_average=Decimal("17.02"),
         new20_average=None, last_synced_at="2026-10-17T03:00:00+00:00",
     )
-    diff = _sync_diff(updates=[
+    diff = _sync_diff(start=deltas, updates=[
         _update("곡 A", old=1_000_000, new=1_003_000, old_rank="SS", new_rank="SS",
                 old_rating="16.00", new_rating="16.20"),
     ])

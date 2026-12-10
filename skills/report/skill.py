@@ -1080,22 +1080,27 @@ _WHAT_IF_DATA_CHARTS = 10
 # ---------------------------------------------------------------- 동기화 리포트 조각
 
 
-def _metric_lines(deltas: RatingDeltas | None, profile: GameProfile) -> tuple[list[str], dict[str, Any]]:
-    """레이팅·베스트30 평균·신곡20 평균의 (직전 →) 현재 (변화량) 줄과 data. 숫자 출처는
-    profile·best와 같은 records.rating_deltas(동기화 시점 스냅샷)다 — 같은 시점에 리포트와
-    프로필이 다른 숫자를 보이지 않게 한다. 세션별로 나누지 않는다."""
+def _metric_lines(
+    deltas: RatingDeltas | None, profile: GameProfile, day: SyncDiff | None = None
+) -> tuple[list[str], dict[str, Any]]:
+    """레이팅·베스트30 평균·신곡20 평균·전체 플레이 수의 (이전 →) 현재 (변화량) 줄과 data. 현재값은 profile·best와
+    같은 records.rating_deltas(동기화 시점 스냅샷)다. 이전 값은 `day`를 주면 그날 첫 동기화 직전 값(하루치,
+    2026-12-10 사용자 결정), 안 주면 직전 동기화 값이다. 여러 날이면 가장 이른 날의 시작 값 하나다."""
     current: dict[str, Decimal | None] = {
         "computed_rating": deltas.computed_rating if deltas else None,
         "best30_average": deltas.best30_average if deltas else None,
         "new20_average": deltas.new20_average if deltas else None,
     }
+    start: RatingDeltas | SyncDiff | None = None
+    if deltas is not None and deltas.has_previous:
+        start = day if day is not None else deltas
     previous: dict[str, Decimal | None] | None = (
         {
-            "computed_rating": deltas.previous_computed_rating,
-            "best30_average": deltas.previous_best30_average,
-            "new20_average": deltas.previous_new20_average,
+            "computed_rating": start.previous_computed_rating,
+            "best30_average": start.previous_best30_average,
+            "new20_average": start.previous_new20_average,
         }
-        if deltas is not None and deltas.has_previous
+        if start is not None
         else None
     )
     lines: list[str] = []
@@ -1118,11 +1123,11 @@ def _metric_lines(deltas: RatingDeltas | None, profile: GameProfile) -> tuple[li
     if previous is not None:
         data["previous"] = {k: _metric_text(k, v, profile) for k, v in previous.items()}
         data["change"] = {k: change(k) for k in current}
-    # 전체 플레이 수(크레딧)와 직전 동기화 뒤로 친 수(2026-12-01 사용자 요청). 모르면 줄을 뺀다.
+    # 전체 플레이 수(크레딧)와 그사이 친 수(2026-12-01 사용자 요청). 모르면 줄을 뺀다.
     plays = deltas.total_plays if deltas is not None else None
     if plays is not None:
         label = profile.total_plays_label.ljust(8)
-        before = deltas.previous_total_plays if deltas is not None and deltas.has_previous else None
+        before = start.previous_total_plays if start is not None else None
         data["total_plays"] = {"label": profile.total_plays_label, "current": plays}
         if before is None:
             lines.append(f"{label}  {plays:,}")
@@ -1254,7 +1259,7 @@ async def _sync_section(ctx: ToolContext, payload: dict[str, Any]) -> Section:
         s = session_by_id[s_id]
         return _short_date(s.play_date) + (" (추정)" if s.estimated else "")
 
-    metric_lines, metric_data = _metric_lines(deltas, profile)
+    metric_lines, metric_data = _metric_lines(deltas, profile, day=diff)
     dates = ", ".join(session_label(s.id) for s in sessions) or "날짜 미상"
     blocks: list[str] = [
         "\n".join([
