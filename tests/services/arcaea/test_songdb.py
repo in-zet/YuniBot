@@ -1,5 +1,5 @@
 # tests/services/arcaea/test_songdb.py
-"""Arcaea 곡 DB(DoriTran 곡 자료 캐시). 자료는 실제 모양을 줄인 가짜다."""
+"""Arcaea 곡 DB(DoriTran 곡 자료 캐시 + Tachi 보충). 자료는 실제 모양을 줄인 가짜다."""
 from __future__ import annotations
 
 import json
@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from services.arcaea import tachi
 from services.arcaea.profile import ARCAEA
 from services.arcaea.songdb import SONGS_URL, ArcaeaSongDbService
 
@@ -32,6 +33,34 @@ _DATA: dict[str, Any] = {
 }
 
 
+def _tachi_song(song_id: str, title: str, artist: str, *, alt: tuple[str, ...] = (), search: tuple[str, ...] = ()) -> Any:
+    return {"id": song_id, "title": title, "artist": artist, "altTitles": list(alt), "searchTerms": list(search),
+            "data": {"songPack": "Divine Oblivion"}}
+
+
+def _tachi_chart(song_id: str, difficulty: str, level: str, number: float, game_id: str) -> Any:
+    return {"songID": song_id, "difficulty": difficulty, "level": level, "levelNum": number, "versions": ["mobile"],
+            "data": {"inGameStrID": game_id, "notecount": 1000, "displayVersion": "7.0"}}
+
+
+_TACHI_SONGS = [
+    _tachi_song("x", "[X]", "Blacklolita", search=("엑스", "Genesis")),
+    _tachi_song("t", "Extradimensional", "TAKIO", alt=("多次元宇宙融合論",), search=("다차원", "같은말")),
+    _tachi_song("a", "Axium Crisis", "ak+q", search=("같은말",)),
+    _tachi_song("ad", "Axium Divergence", "ak+q", search=("억시움",)),
+    _tachi_song("new", "Parallax", "Sound Souler", search=("패럴렉스",)),
+]
+_TACHI_CHARTS = [
+    _tachi_chart("x", "Future", "10", 9.9, "x"),
+    _tachi_chart("x", "Inscribed", "11", 11.4, "x"),
+    _tachi_chart("t", "Eternal", "11", 11.3, "tajigen"),
+    _tachi_chart("a", "Future", "10+", 10.6, "axiumcrisis"),
+    _tachi_chart("ad", "Beyond", "11", 11.3, "axiumcrisis"),
+    _tachi_chart("new", "Eternal", "11", 11.3, "parallax"),
+    {**_tachi_chart("new", "Past", "5", 5.5, "parallax"), "versions": []},
+]
+
+
 class _Http:
     def __init__(self, data: Any = None, error: Exception | None = None) -> None:
         self.data, self.error, self.urls = data, error, []
@@ -40,7 +69,7 @@ class _Http:
         self.urls.append(url)
         if self.error is not None:
             raise self.error
-        return self.data
+        return {tachi.SONGS_URL: _TACHI_SONGS, tachi.CHARTS_URL: _TACHI_CHARTS}.get(url, self.data)
 
 
 @pytest.fixture
@@ -91,9 +120,9 @@ async def test_refresh_replaces_songs_and_writes_the_cache(tmp_path: Path) -> No
     http = _Http(_DATA)
     assert await db.refresh_from_source(http)
 
-    assert http.urls == [SONGS_URL]
-    assert db.song_by_title("[X]") is not None
-    assert ArcaeaSongDbService(path).song_by_title("[X]") is not None
+    assert http.urls == [SONGS_URL, tachi.SONGS_URL, tachi.CHARTS_URL]
+    for loaded in (db, ArcaeaSongDbService(path)):  # 두 자료 모두 캐시에서 다시 읽는다
+        assert loaded.const_for("[X]", "INS") == 11.4
 
 
 @pytest.mark.parametrize("bad", [{"songs": []}, [], {"songs": [{"artist": "no title"}]}])
@@ -114,11 +143,11 @@ async def test_refresh_if_due_waits_a_day_after_success_and_an_hour_after_failur
 
     assert await db.refresh_if_due(ok, now=1000.0)
     assert not await db.refresh_if_due(ok, now=1000.0 + 23 * 3600)
-    assert len(ok.urls) == 1
+    assert len(ok.urls) == 3
 
     assert not await db.refresh_if_due(broken, now=1000.0 + 24 * 3600)
     assert not await db.refresh_if_due(broken, now=1000.0 + 24 * 3600 + 1800)
-    assert len(broken.urls) == 1
+    assert len(broken.urls) == 2  # 기본 자료와 보충 자료를 한 번씩
 
 
 def test_titles_match_across_wave_dash_shapes(cache: Path) -> None:
@@ -144,3 +173,68 @@ def test_songs_carry_their_pack_and_can_be_searched_by_part_of_it(cache: Path) -
     assert song is not None and song.pack == "maimai Collaboration(Collaboration Chapter 2)"
     assert [h.song.title for h in db.find_songs(pack="memory archive")] == ["Twilight"]
     assert [h.song.title for h in db.find_songs(pack="Collaboration Chapter 2", min_const=10)] == ["[X]"]
+
+
+def _supplemented(cache: Path) -> ArcaeaSongDbService:
+    data = {"songs": [
+        *_DATA["songs"],
+        {"title": "多次元宇宙融合論", "artist": "TAKIO", "version": "6.0.0", "charts": []},
+        {"title": "Axium Crisis", "artist": "ak+q", "version": "3.0.0", "charts": [{"difficulty": "FTR", "constant": 10.6}]},
+    ]}
+    cache.write_text(json.dumps(data), encoding="utf-8")
+    cache.with_name("tachi.json").write_text(
+        json.dumps({"songs": _TACHI_SONGS, "charts": _TACHI_CHARTS}), encoding="utf-8"
+    )
+    return ArcaeaSongDbService(cache)
+
+
+def test_supplement_adds_missing_songs_and_charts_without_changing_existing_values(cache: Path) -> None:
+    db = _supplemented(cache)
+
+    assert db.const_for("[X]", "FTR") == 10.6  # 기본 자료의 값이 그대로다
+    assert db.const_for("[X]", "INS") == 11.4
+    assert db.const_for("多次元宇宙融合論", "ETR") == 11.3
+    new = db.song_by_title("Parallax")
+    assert new is not None and set(new.charts) == {"ETR"}  # 내려간 채보는 뺀다
+    assert (new.version, new.pack) == ("7.0", "Divine Oblivion")
+
+
+async def test_songs_are_found_by_other_language_titles_and_readings(cache: Path) -> None:
+    db = _supplemented(cache)
+
+    assert [h.song.title for h in db.find_songs(title="extradimen")] == ["多次元宇宙融合論"]
+    assert (await db.resolve("Extradimensional", None)).title == "多次元宇宙融合論"  # pyright: ignore[reportArgumentType]
+    assert (await db.resolve("다차원", None)).title == "多次元宇宙融合論"  # pyright: ignore[reportArgumentType]
+    assert db.title_for(["Extradimensional"], "TAKIO") == "多次元宇宙融合論"
+
+
+def test_a_title_used_only_by_the_beyond_chart_points_at_the_original_song(cache: Path) -> None:
+    db = _supplemented(cache)
+
+    assert db.song_by_title("Axium Divergence") is None
+    song = db.song_by_title("Axium Crisis")
+    assert song is not None and set(song.charts) == {"FTR", "BYD"}
+    assert song.alias_difficulty == {"axiumdivergence": "BYD"}
+
+
+def test_readings_shared_by_two_songs_or_equal_to_another_title_are_dropped(cache: Path) -> None:
+    db = _supplemented(cache)
+
+    x, axium = db.song_by_title("[X]"), db.song_by_title("Axium Crisis")
+    assert x is not None and x.aliases == ("엑스",)  # "Genesis"는 다른 곡의 제목이다
+    assert axium is not None and "같은말" not in axium.aliases
+
+
+async def test_official_jacket_comes_first_and_beyond_art_only_fills_gaps(cache: Path) -> None:
+    data = {"songs": [{"title": "Fracture Ray", "artist": "S", "version": "1.0.0", "jacket": "https://wiki/wrong.webp",
+                       "charts": []}]}
+    cache.write_text(json.dumps(data), encoding="utf-8")
+    db = ArcaeaSongDbService(cache)
+
+    await db.learn_art({}, other={"Fracture Ray": "byd"})
+    assert db.jacket_for("Fracture Ray") == "https://webassets.lowiro.com/byd.jpg"
+    await db.learn_art({"Fracture Ray": "base"}, other={"Fracture Ray": "byd"})
+    await db.learn_art({}, other={"Fracture Ray": "byd"})
+
+    assert db.jacket_for("Fracture Ray") == "https://webassets.lowiro.com/base.jpg"
+    assert db.jacket_fallback_for("Fracture Ray") == "https://wiki/wrong.webp"

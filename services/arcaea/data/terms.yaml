@@ -45,6 +45,9 @@
 - canonical: "BEYOND"
   category: difficulty
   aliases: [비욘드, 비욘, BYD]
+- canonical: "INSCRIBED"
+  category: difficulty
+  aliases: [인스크라이브드, 인스크라이브, 인스크, INS]
 # PURE MEMORY는 Far·Lost 0이라 10,000,000점 이상과 같은 말이다.
 - canonical: "PURE MEMORY"
   category: lamp

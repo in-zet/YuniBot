@@ -307,6 +307,15 @@ SCENARIOS: tuple[Scenario, ...] = (
         shown_from=("report_best",), must_call=("song_add_song_info", "image_table_image"),
         must_args=(("song_add_song_info", "columns", "버전"),),
     ),
+    # 원제가 일본어인 곡을 영어 제목으로(2026-12-11 실기: "없다"고 답했다)와 새 난이도.
+    Scenario(
+        name="아르케아/영어 제목", question="아르케아 extradimensional 상수 알려줘",
+        must_call_any=("song_info", "song_find_songs"), must_not_say=("없는 곡", "곡이 없", "못 찾"),
+    ),
+    Scenario(
+        name="아르케아/인스크라이브드", question="아르케아 인스크라이브드 채보 뭐 있어?",
+        must_call=("song_find_songs",), must_args=(("song_find_songs", "difficulty", "인스크|INS|Inscribed|INSCRIBED"),),
+    ),
     Scenario(
         name="아르케아/팩 내 기록 그림",
         question="아르케아 메모리 아카이브 팩의 곡 중 내가 친 채보만 내 점수와 함께 그려줘",

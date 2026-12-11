@@ -10,9 +10,11 @@ ARCAEA = GameProfile(
     game="arcaea",
     label="Arcaea",
     aliases=("아르케아", "아케아"),
-    chart_codes=("PST", "PRS", "FTR", "ETR", "BYD"),
-    range_codes=("PST", "PRS", "FTR", "ETR", "BYD"),
-    long_to_short={"PAST": "PST", "PRESENT": "PRS", "FUTURE": "FTR", "ETERNAL": "ETR", "BEYOND": "BYD"},
+    chart_codes=("PST", "PRS", "FTR", "ETR", "BYD", "INS"),
+    range_codes=("PST", "PRS", "FTR", "ETR", "BYD", "INS"),
+    long_to_short={
+        "PAST": "PST", "PRESENT": "PRS", "FUTURE": "FTR", "ETERNAL": "ETR", "BEYOND": "BYD", "INSCRIBED": "INS",
+    },
     default_difficulty_long="FUTURE",
     default_difficulty_code="FTR",
     # 곡 DB의 버전은 그 곡이 들어온 큰 버전("6.11.2" → "6.0")이다. 새 큰 버전이 나오면 끝에 더한다.

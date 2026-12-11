@@ -43,8 +43,12 @@ _SITE = "https://arcaea.lowiro.com"
 _COOKIE_NAME = "sid"
 # 초당 요청 수(2026-11-28 사용자 결정). 동기화는 난이도마다 10곡씩 페이지를 넘겨 친 곡 전부를 받는다.
 REQUEST_RATE = 5
-# API의 난이도 번호 → 코드. 3이 BYD, 4가 ETR이다(곡 DB와 대조해 확인).
-DIFFICULTY_CODES: tuple[str, ...] = ("PST", "PRS", "FTR", "BYD", "ETR")
+# API의 난이도 번호 → 코드. 3이 BYD, 4가 ETR이다(곡 DB와 대조해 확인). 5를 INS(Inscribed)로 보는 것은 추정이라 이
+# 번호의 요청은 실패해도 동기화를 막지 않는다.
+DIFFICULTY_CODES: tuple[str, ...] = ("PST", "PRS", "FTR", "BYD", "ETR", "INS")
+_UNCONFIRMED_INDEX = 5
+# 재킷을 우선해서 가져오는 난이도 번호(PST·PRS·FTR) — BYD 등은 전용 그림일 수 있다.
+_BASE_ART_INDEXES = (0, 1, 2)
 # clear_type: 0 TRACK LOST, 1 NORMAL, 2 FULL RECALL, 3 PURE MEMORY, 4 EASY, 5 HARD. FR·PM은 게이지를 알 수 없다.
 _CLEAR_LAMPS = {0: "TRACK LOST", 1: "NORMAL CLEAR", 4: "EASY CLEAR", 5: "HARD CLEAR"}
 _COMBO_LAMPS = {2: "FULL RECALL", 3: "PURE MEMORY"}
@@ -357,16 +361,28 @@ class ArcaeaNetService:
             best = await adapter.get_best()
             scores: list[dict[str, Any]] = []
             for index in range(len(DIFFICULTY_CODES)):
-                scores += await _all_pages(adapter, index)
+                if index != _UNCONFIRMED_INDEX:
+                    scores += await _all_pages(adapter, index)
+                    continue
+                try:
+                    extra = await _all_pages(adapter, index)
+                except (ArcaeaOnlineError, KeyError, TypeError, ValueError) as exc:
+                    logger.warning("Arcaea INS 난이도 기록을 못 받았다: %s", exc)
+                    continue
+                logger.info("Arcaea INS 난이도 기록 %d개(번호 %s)", len(extra), sorted({str(e.get("difficulty")) for e in extra}))
+                scores += extra
             return _Fetched(user=user, best=best, scores=scores)
 
         fetched = await self._with_adapter(player_id, ctx, work)
         converter = _Converter(self._songdb)
         await self._learn(fetched.best, converter)
-        await self._songdb.learn_art({
-            converter.title(entry): bg for entry in (*fetched.best, *fetched.scores)
-            if isinstance(bg := entry.get("bg"), str) and bg
-        })
+        art: dict[str, str] = {}
+        other_art: dict[str, str] = {}
+        for entry in (*fetched.best, *fetched.scores):
+            if isinstance(bg := entry.get("bg"), str) and bg:
+                target = art if entry.get("difficulty") in _BASE_ART_INDEXES else other_art
+                target[converter.title(entry)] = bg
+        await self._songdb.learn_art(art, other=other_art)
         snapshot = snapshot_from(fetched, converter)
         if self._save_play_counts is not None:
             total = await self._save_play_counts(player_id, yearly_play_counts(fetched.scores, converter))

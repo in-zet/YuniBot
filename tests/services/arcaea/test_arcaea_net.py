@@ -20,6 +20,7 @@ from core.tool_types import ToolContext
 from services.arcaea.arcaea_net import (
     ArcaeaNetService,
     ArcaeaOnlineAdapter,
+    ArcaeaOnlineError,
     NotSubscribedError,
     observed_const,
     parse_sid,
@@ -390,3 +391,26 @@ async def test_sync_keeps_the_official_jacket_and_the_current_character(conn, so
     reloaded = ArcaeaSongDbService(Path("missing.json"), conn=conn)
     await reloaded.load_observed()
     assert reloaded.song_by_title("Brand New") is None  # 곡 DB에도 상수에도 없는 곡은 만들지 않는다
+
+
+async def test_sync_survives_a_rejected_inscribed_request_and_prefers_base_chart_art(conn, songdb) -> None:
+    """INS의 API 번호는 추정이라 거절돼도 동기화가 끝나야 하고, BYD 전용 재킷이 곡 재킷을 덮지 않아야 한다."""
+
+    class _Rejecting(_FakeAdapter):
+        async def get_scores(self, difficulty: int, page: int) -> tuple[list[dict[str, Any]], int]:
+            if difficulty == 5:
+                raise ArcaeaOnlineError("거절")
+            return await super().get_scores(difficulty, page)
+
+    adapter = _Rejecting(pages={
+        2: [_entry("sheri", "Sheriruth", 2, 9_900_000) | {"bg": "base"}],
+        3: [_entry("sheri", "Sheriruth", 3, 9_900_000) | {"bg": "beyond"}],
+    })
+    service, players, _ = await _service(conn, songdb, adapter)
+    player = await players.create_player()
+    await service.login_with_cookie(player.id, "sid=abc")
+
+    snapshot = await service.fetch_snapshot(player.id)
+
+    assert {play.difficulty for play in snapshot.all_plays} == {"FTR", "BYD"}
+    assert songdb.jacket_for("Sheriruth") == "https://webassets.lowiro.com/base.jpg"

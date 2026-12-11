@@ -1,6 +1,7 @@
 # services/arcaea/songdb.py
 """Arcaea 곡 DB. 공식 곡·상수 목록이 없어 비공식 자료 DoriTran/arcaea-chart-constant-wiki(MIT, 일본 위키
-wikiwiki.jp/arcaea를 긁은 것)의 `songs.json`을 `data/arcaea/`에 캐시해 두고 읽는다(저장소에는 넣지 않는다).
+wikiwiki.jp/arcaea를 긁은 것)의 `songs.json`을 `data/arcaea/`에 캐시해 두고 읽는다(저장소에는 넣지 않는다). 거기에 없는
+곡·채보와 다른 언어 제목·읽는 법은 zkldi/Tachi 자료(`tachi.py`)로 보충한다 — 이미 있는 값은 바꾸지 않는다.
 
 2026-11-28 Arcaea Online 베스트 50의 곡별 포텐셜과 대조해 상수가 있는 41채보 중 40개가 맞았다. 상수가 빈 채보는 대부분
 만우절·숨김 곡(레벨 "-"·"?")이다. 같은 제목의 다른 곡(Genesis, Quon)은 제목 뒤에 작곡가를 붙여 가른다.
@@ -14,10 +15,11 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,8 +27,9 @@ from typing import Any, Protocol
 
 import aiosqlite
 
+from services.arcaea import tachi
 from services.arcaea.profile import ARCAEA
-from services.game.songdb import ChartRecord, SongDb, SongRecord
+from services.game.songdb import ChartRecord, SongDb, SongRecord, alias_key
 
 logger = logging.getLogger(__name__)
 
@@ -134,12 +137,100 @@ def character_icon_url(icon: str) -> str:
 
 # 물결표 모양 차이(2026-11-28 실기: Arcaea Online은 「…たべたいよ〜」(U+301C), 곡 자료는 「…よ～」(U+FF5E)라 기록이 곡에
 # 안 이어졌다). NFKC는 U+FF5E만 "~"로 바꾸므로 나머지도 같게 본다.
-_WAVES = str.maketrans({"\u301c": "~", "\u3030": "~", "\u2053": "~", "\u223c": "~"})
+# 폭 없는 공백도 지운다(곡 자료의 "LIVHT MY WΔY"에 섞여 있다).
+_WAVES = str.maketrans({"\u301c": "~", "\u3030": "~", "\u2053": "~", "\u223c": "~", "\u200b": None})
 
 
 def title_key(text: str) -> str:
     """제목 비교용 글: 전각·반각(NFKC)·대소문자·띄어쓰기·물결표 모양을 무시한다."""
     return "".join(unicodedata.normalize("NFKC", text).translate(_WAVES).casefold().split())
+
+
+def _base_title(song: SongRecord) -> str:
+    """같은 제목 곡에 붙여 둔 작곡가를 뗀 제목."""
+    return song.title.removesuffix(f" ({song.artist})") if song.artist else song.title
+
+
+def _index_by_title(songs: Iterable[SongRecord]) -> dict[str, list[SongRecord]]:
+    index: dict[str, list[SongRecord]] = {}
+    for song in songs:
+        index.setdefault(title_key(_base_title(song)), []).append(song)
+    return index
+
+
+def _pick(index: dict[str, list[SongRecord]], titles: Sequence[str], artist: str) -> SongRecord | None:
+    """제목들 중 하나에 맞는 곡. 같은 제목 곡이 둘 이상이면 작곡가로 고르고, 못 고르면 None."""
+    for title in titles:
+        matches = index.get(title_key(title), [])
+        if len(matches) == 1:
+            return matches[0]
+        same_artist = [song for song in matches if title_key(song.artist) == title_key(artist)]
+        if len(same_artist) == 1:
+            return same_artist[0]
+    return None
+
+
+def _fill_charts(song: SongRecord, extra: tachi.TachiSong) -> None:
+    """없는 채보를 더하고, 있는 채보는 빈 상수·노트 수·레벨만 채운다."""
+    for chart in extra.charts:
+        mine = song.charts.get(chart.difficulty)
+        if mine is None:
+            song.charts[chart.difficulty] = replace(chart)
+            continue
+        const = mine.const if mine.const is not None else chart.const
+        song.charts[chart.difficulty] = replace(
+            mine, const=const, is_const_unknown=const is None,
+            note_count=mine.note_count or chart.note_count, level=mine.level or chart.level,
+        )
+
+
+_JAPANESE = re.compile("[\u3040-\u30ff\u3400-\u9fff]")
+
+
+def _new_song(extra: tachi.TachiSong) -> SongRecord:
+    # 기본 자료처럼 원제를 쓴다: 일본어 제목이 따로 있으면 그것.
+    title = next((text for text in extra.alt_titles if _JAPANESE.search(text)), extra.title)
+    return SongRecord(
+        title=title, aliases=(), artist=extra.artist, id=-1, pack=extra.pack,
+        version=_major_version(extra.version or ""),
+    )
+
+
+def _supplement(songs: dict[str, SongRecord], extras: Sequence[tachi.TachiSong]) -> None:
+    """Tachi 자료를 곡 목록에 합친다: 빠진 곡·채보, 다른 언어 제목(`other_titles`), 읽는 법(`aliases`)."""
+    index = _index_by_title(songs.values())
+    found = [(extra, _pick(index, (extra.title, *extra.alt_titles), extra.artist)) for extra in extras]
+    by_game_id = {game_id: song for extra, song in found if song is not None for game_id in extra.game_ids}
+    names: dict[str, list[str]] = {}  # 곡 제목 → 더할 별칭
+    for extra, song in found:
+        titles = (extra.title, *extra.alt_titles)
+        # 못 찾았지만 게임 안의 곡 id가 같으면 BYD만 제목이 다른 곡("Axium Divergence")이라 원곡에 붙인다.
+        variant_of = None if song is not None else next(
+            (by_game_id[game_id] for game_id in extra.game_ids if game_id in by_game_id), None
+        )
+        song = song or variant_of
+        if song is None:
+            song = _new_song(extra)
+            if song.title in songs:
+                continue  # 같은 제목의 다른 곡을 작곡가로도 못 가렸다
+            songs[song.title] = song
+        _fill_charts(song, extra)
+        others = [text for text in titles if title_key(text) != title_key(_base_title(song))]
+        song.other_titles = tuple(dict.fromkeys((*song.other_titles, *others)))
+        if variant_of is not None and len(extra.charts) == 1:
+            song.alias_difficulty |= {alias_key(text): extra.charts[0].difficulty for text in others}
+        names.setdefault(song.title, []).extend((*others, *extra.search_terms))
+    # 별칭은 곡 하나만 가리켜야 한다: 다른 곡의 제목이거나 두 곡에 붙는 말은 버린다(정확히 같으면 첫 곡이 바로 잡힌다).
+    title_owner = {alias_key(_base_title(song)): song.title for song in songs.values()}
+    owners: dict[str, set[str]] = {}
+    for title, aliases in names.items():
+        for alias in aliases:
+            owners.setdefault(alias_key(alias), set()).add(title)
+    for title, aliases in names.items():
+        songs[title].aliases = tuple(dict.fromkeys(
+            alias for alias in aliases
+            if len(owners[alias_key(alias)]) == 1 and title_owner.get(alias_key(alias), title) == title
+        ))
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -159,27 +250,36 @@ class ArcaeaSongDbService(SongDb):
     def __init__(self, cache_path: Path, *, conn: aiosqlite.Connection | None = None) -> None:
         super().__init__(conn=conn, profile=ARCAEA, songs={}, available=set())
         self._cache_path = cache_path
+        self._tachi_path = cache_path.with_name("tachi.json")
         self._next_refresh_at = 0.0
         self._observed: dict[tuple[str, str], ObservedConst] = {}
         self._title_index: dict[str, list[SongRecord]] = {}
+        self._other_index: dict[str, list[SongRecord]] = {}  # 다른 언어 제목 → 곡
         self._art: dict[str, str] = {}  # 곡 제목 → 공식 재킷 번호(bg)
+        self._entries: list[dict[str, Any]] = []
+        self._extras: list[tachi.TachiSong] = []
         if cache_path.is_file():
             try:
-                self._adopt(_load(_entries_from(json.loads(cache_path.read_text(encoding="utf-8")))))
+                self._entries = _entries_from(json.loads(cache_path.read_text(encoding="utf-8")))
             except (OSError, ValueError, KeyError):
                 logger.warning("Arcaea 곡 DB 캐시를 읽지 못했다, 빈 상태로 시작한다", exc_info=True)
+        if self._tachi_path.is_file():
+            try:
+                cached = json.loads(self._tachi_path.read_text(encoding="utf-8"))
+                self._extras = tachi.parse(cached["songs"], cached["charts"])
+            except (OSError, ValueError, KeyError, TypeError):
+                logger.warning("Arcaea 보충 자료 캐시를 읽지 못했다", exc_info=True)
+        self._rebuild()
 
-    def _adopt(self, songs: dict[str, SongRecord]) -> None:
-        self._songs = songs
-        self._apply_observed()
-
-    def _apply_observed(self) -> None:
-        """거꾸로 낸 상수를 곡 DB에 덮는다. 곡 DB에 없는 곡·채보는 그 상수만 가진 곡·채보로 더한다."""
+    def _rebuild(self) -> None:
+        """기본 자료 → Tachi 보충 → 거꾸로 낸 상수 → 공식 재킷 순서로 곡 목록을 처음부터 다시 만든다."""
+        songs = _load(self._entries)
+        _supplement(songs, self._extras)
         for observed in self._observed.values():
-            song = self._songs.get(observed.song_title)
+            song = songs.get(observed.song_title)
             if song is None:
                 song = SongRecord(title=observed.song_title, aliases=(), artist=observed.artist, id=-1)
-                self._songs[observed.song_title] = song
+                songs[observed.song_title] = song
             chart = song.charts.get(observed.difficulty)
             song.charts[observed.difficulty] = (
                 ChartRecord(difficulty=observed.difficulty, const=observed.const, note_count=None)
@@ -187,20 +287,18 @@ class ArcaeaSongDbService(SongDb):
                 else replace(chart, const=observed.const, is_const_unknown=False)
             )
         for title, bg in self._art.items():
-            song = self._songs.get(title)
+            song = songs.get(title)
             if song is None:
                 continue
-            url = official_jacket_url(bg)
-            if song.jacket is None or song.jacket == url:
-                song.jacket = url
-            else:
-                song.jacket_fallback = url  # 위키 재킷을 못 받으면 공식 재킷으로
-        self._available_intl = set(self._songs)
-        self._title_index = {}
-        for song in self._songs.values():
-            suffix = f" ({song.artist})"
-            base = song.title.removesuffix(suffix) if song.artist else song.title  # 같은 제목 곡은 작곡가를 붙여 뒀다
-            self._title_index.setdefault(title_key(base), []).append(song)
+            # 공식 재킷이 먼저다 — 위키 주소에 곡과 다른 그림이 든 곡이 있다(2026-12-11 "Fracture Ray").
+            song.jacket, song.jacket_fallback = official_jacket_url(bg), song.jacket
+        self._songs = songs
+        self._available_intl = set(songs)
+        self._title_index = _index_by_title(songs.values())
+        self._other_index = {}
+        for song in songs.values():
+            for title in song.other_titles:
+                self._other_index.setdefault(title_key(title), []).append(song)
 
     async def load_observed(self) -> None:
         """저장해 둔 거꾸로 낸 상수를 읽어 덮는다(봇이 켜질 때 한 번)."""
@@ -213,11 +311,13 @@ class ArcaeaSongDbService(SongDb):
             )
         cursor = await self._conn.execute("SELECT song_title, bg FROM arcaea_song_art")
         self._art = {row[0]: row[1] for row in await cursor.fetchall()}
-        self._apply_observed()
+        self._rebuild()
 
-    async def learn_art(self, art: dict[str, str]) -> None:
-        """동기화가 받은 곡별 공식 재킷 번호를 저장하고 곡 DB에 붙인다(바뀐 것만 저장)."""
-        changed = {title: bg for title, bg in art.items() if bg and self._art.get(title) != bg}
+    async def learn_art(self, art: dict[str, str], *, other: dict[str, str] | None = None) -> None:
+        """동기화가 받은 곡별 공식 재킷 번호를 저장하고 곡 DB에 붙인다(바뀐 것만 저장). `art`는 PST~FTR 기록의 것이고,
+        `other`(BYD 등 — 전용 그림일 수 있다)는 아직 재킷이 없는 곡에만 쓴다."""
+        fill = {title: bg for title, bg in (other or {}).items() if title not in self._art}
+        changed = {title: bg for title, bg in (fill | art).items() if bg and self._art.get(title) != bg}
         if not changed:
             return
         self._art.update(changed)
@@ -229,7 +329,7 @@ class ArcaeaSongDbService(SongDb):
                 [(title, bg, now) for title, bg in changed.items()],
             )
             await self._conn.commit()
-        self._apply_observed()
+        self._rebuild()
 
     async def learn_consts(self, observed: Sequence[ObservedConst]) -> int:
         """동기화가 거꾸로 낸 상수를 저장하고 덮는다. 곡 DB와 같은 값이면 저장하지 않는다. 바꾼 채보 수를 돌려준다."""
@@ -254,20 +354,15 @@ class ArcaeaSongDbService(SongDb):
                 [(item.song_title, item.difficulty, item.const, item.artist, now) for item in changed],
             )
             await self._conn.commit()
-        self._apply_observed()
+        self._rebuild()
         return len(changed)
 
     def title_for(self, titles: Sequence[str], artist: str) -> str:
-        """Arcaea Online의 제목들(일본어·영어) → 곡 DB 제목. 같은 제목 곡이 둘이면 작곡가로 고른다. 곡 DB에 없으면 앞의
-        제목(일본어) 그대로다 — 곡 DB(일본 위키)가 원제를 쓰기 때문이다."""
-        for title in titles:
-            matches = self._title_index.get(title_key(title), [])
-            if len(matches) == 1:
-                return matches[0].title
-            if matches:
-                same_artist = [song for song in matches if title_key(song.artist) == title_key(artist)]
-                if len(same_artist) == 1:
-                    return same_artist[0].title
+        """Arcaea Online의 제목들(일본어·영어) → 곡 DB 제목. 곡 DB 제목에 없으면 다른 언어 제목으로 찾는다. 같은 제목 곡이
+        둘이면 작곡가로 고른다. 곡 DB에 없으면 앞의 제목(일본어) 그대로다 — 곡 DB(일본 위키)가 원제를 쓰기 때문이다."""
+        song = _pick(self._title_index, titles, artist) or _pick(self._other_index, titles, artist)
+        if song is not None:
+            return song.title
         return next((title for title in titles if title), "")
 
     def current_version(self) -> str | None:
@@ -289,14 +384,34 @@ class ArcaeaSongDbService(SongDb):
         return refreshed
 
     async def refresh_from_source(self, http: _HttpGetJson) -> bool:
-        """곡 자료를 받아 메모리와 캐시 파일을 바꾼다. 실패하면(네트워크, 형식 깨짐) 아무것도 바꾸지 않고 False — 봇 기동을
-        막지 않는다."""
+        """기본 자료와 보충 자료를 받아 메모리와 캐시 파일을 바꾼다. 실패한 쪽(네트워크, 형식 깨짐)은 이전 상태로 두고,
+        둘 다 받았을 때만 True(아니면 한 시간 뒤 다시) — 봇 기동을 막지 않는다."""
+        base = await self._refresh_base(http)
+        extra = await self._refresh_tachi(http)
+        if base or extra:
+            self._rebuild()
+        return base and extra
+
+    async def _refresh_base(self, http: _HttpGetJson) -> bool:
         try:
             data = await http.get_json(SONGS_URL)
-            songs = _load(_entries_from(data))
+            entries = _entries_from(data)
+            _ = _load(entries)  # 곡으로 읽히는 자료만 캐시에 남긴다
             await asyncio.to_thread(_write_cache, self._cache_path, data)
         except Exception:
             logger.warning("Arcaea 곡 자료 갱신 실패, 이전 상태를 유지한다", exc_info=True)
             return False
-        self._adopt(songs)
+        self._entries = entries
+        return True
+
+    async def _refresh_tachi(self, http: _HttpGetJson) -> bool:
+        try:
+            songs = await http.get_json(tachi.SONGS_URL)
+            charts = await http.get_json(tachi.CHARTS_URL)
+            extras = tachi.parse(songs, charts)
+            await asyncio.to_thread(_write_cache, self._tachi_path, {"songs": songs, "charts": charts})
+        except Exception:
+            logger.warning("Arcaea 보충 자료 갱신 실패, 이전 상태를 유지한다", exc_info=True)
+            return False
+        self._extras = extras
         return True

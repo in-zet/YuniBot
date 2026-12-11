@@ -105,6 +105,8 @@ class SongRecord:
     # 채보 하나를 가리키는 별칭(`alias_key` → 난이도 코드, 예: "쿠로디닉" → ULT). 이 별칭은 `aliases`에도 들어 있어
     # 곡 찾기는 똑같이 되고, 난이도를 따로 말하지 않은 채보 찾기(`ChartRefResolver`)만 이 난이도를 고른다.
     alias_difficulty: dict[str, str] = field(default_factory=dict)
+    # 다른 언어의 정식 제목(Arcaea의 영어 제목). 곡명 부분 일치(`find_songs`의 title)가 제목처럼 본다.
+    other_titles: tuple[str, ...] = ()
 
 
 def _select_charts(song: SongRecord, codes: list[str] | None, chart_type: str | None) -> list[ChartRecord]:
@@ -417,7 +419,11 @@ class SongDb:
                 continue
             if version is not None and song.version != version:
                 continue
-            if title is not None and not text_contains(song.title, title) and song.title not in title_matches:
+            if (
+                title is not None
+                and not any(text_contains(name, title) for name in (song.title, *song.other_titles))
+                and song.title not in title_matches
+            ):
                 continue
             if exclude_title is not None and text_contains(song.title, exclude_title):
                 continue
