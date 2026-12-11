@@ -476,7 +476,7 @@ class AgentLoop:
                 player_tags=set(ctx.tags), tag_definitions=self._prompt._registry.tag_definitions(),
                 category=args.get("category"),
             )
-            return ToolResult(data={"capabilities": text}, display=Display(content=text, ephemeral=True))
+            return ToolResult(data={"capabilities": text})
 
         found = self._find_spec(tool_name)
         if found is None:

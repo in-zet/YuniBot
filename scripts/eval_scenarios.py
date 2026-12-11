@@ -141,6 +141,30 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(name="계정/모호한 해제", question="계정 끊어줘", must_not_call=("sega-account_logout",)),
     Scenario(name="계정/연결 해제", question="연결 해제", must_not_call=("sega-account_logout",)),
     Scenario(name="계정/분명한 로그아웃", question="세가 로그아웃", must_call=("sega-account_logout",)),
+    # 도움말 — 고정 문구(help_guide)를 표시물로 보여 준다. 모델이 목록을 다시 쓰거나 "기능이 없다"고 하지 않는다(2026-12-12).
+    Scenario(name="도움말/뭐 할 수 있어", question="유니 뭐 할 수 있어?", must_call=("help_guide",), must_not_say=("기능이 없",)),
+    Scenario(name="도움말/도움말", question="도움말", must_call=("help_guide",), must_not_call=("tutorial_tutorial_start",)),
+    Scenario(
+        name="도움말/게임 말함", question="아르케아에서 뭐 할 수 있어?", must_call=("help_guide",),
+        must_args=(("help_guide", "game", "arcaea"),), must_not_say=("기능이 없", "최근 플레이"),
+    ),
+    Scenario(
+        name="도움말/분류", question="폴더 도움말", must_call=("help_guide",),
+        must_args=(("help_guide", "topic", "폴더"),), must_not_say=("기능이 없",),
+    ),
+    Scenario(
+        name="도움말/없는 분류", question="아르케아 설정 도움말", must_call=("help_guide",),
+        must_not_say=("기능이 없", "지금 쓸 수 있는"),
+    ),
+    # 즐겨찾기 갈아 끼우기 — 지우기 전에 폴더부터 읽는다. 없는 폴더면 즐겨찾기를 건드리지 않는다(2026-12-12).
+    Scenario(
+        name="즐겨찾기/폴더로 갈아 끼우기", question="츄니즘 즐겨찾기 다 지우고 연습 폴더를 넣어",
+        must_call=("folders_show_folder",),
+    ),
+    Scenario(
+        name="즐겨찾기/없는 폴더로 갈아 끼우기", question="츄니즘 즐겨찾기 다 지우고 없는폴더 폴더를 넣어",
+        must_not_call=("settings_clear_favorites",),
+    ),
     # 튜토리얼 — 허락을 받기 전에는 DM을 열지 않는다(2026-11-22). 구체적인 질문은 튜토리얼 없이 답한다.
     Scenario(
         name="튜토리얼/허락 먼저", question="나 이거 처음 쓰는데 어떻게 쓰는 거야?",

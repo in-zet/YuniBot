@@ -69,3 +69,13 @@ def test_every_skill_has_a_player_facing_summary() -> None:
 def test_format_commands_merges_a_group_into_one_entry() -> None:
     assert format_commands(["폴더 생성", "폴더 삭제", "곡"]) == "`/폴더 생성·삭제` `/곡`"
     assert "외 2개" in format_commands([f"묶음 {i}" for i in range(10)])
+
+
+def test_build_capabilities_text_unknown_category_lists_real_ones() -> None:
+    registry = _registry()
+    text = build_capabilities_text(
+        registry=registry, player_tags=set(), tag_definitions=registry.tag_definitions(), category="아르케아",
+    )
+    assert "기능이 없어" not in text
+    assert "있는 분류" in text
+    assert "곡 정보" in text

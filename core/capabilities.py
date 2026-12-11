@@ -113,6 +113,9 @@ def build_capabilities_text(
     if category is None:
         lines.append(NOT_SUPPORTED_TEXT)
 
+    if not lines and category is not None:
+        others = collect_capabilities(registry=registry, player_tags=player_tags, category=None).by_category
+        return f"'{category}'라는 분류는 없다. 있는 분류: {', '.join(sorted(others))}" if others else "지금 쓸 수 있는 기능이 없어."
     return "\n".join(lines) if lines else "지금 쓸 수 있는 기능이 없어."
 
 
