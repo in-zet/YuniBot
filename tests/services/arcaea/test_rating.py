@@ -21,8 +21,8 @@ _SAMPLE = Path("docs/reference/arcaea-online/score_rating_me.json")
     ("score", "const", "expected"),
     [
         (10_000_930, 9.3, "11.5000"),  # 10,000,000 이상은 +2, 클리어 +0.2
-        (9_937_688, 9.8, "11.6884"),  # 표본 Got hive of Ra FTR: Arcaea Online 11.68844
-        (9_748_132, 9.4, "10.4271"),  # 9,800,000 아래: (점수 − 9.5M) ÷ 300,000
+        (9_937_688, 9.8, "11.68844"),  # 표본 Got hive of Ra FTR: Arcaea Online 11.68844
+        (9_748_132, 9.4, "10.4271066667"),  # 9,800,000 아래: (점수 − 9.5M) ÷ 300,000
         (9_000_000, 1.0, "0.2000"),  # 0 밑으로는 안 내려가고 클리어 보너스만 남는다
     ],
 )
@@ -35,8 +35,8 @@ def test_unknown_const_cannot_be_rated() -> None:
 
 
 def test_track_lost_loses_the_clear_bonus() -> None:
-    assert ARCAEA.song_rating(9_937_688, 9.8, "NONE", clear_lamp="TRACK LOST") == Decimal("11.4884")
-    assert ARCAEA.song_rating(9_937_688, 9.8, "NONE", clear_lamp="HARD CLEAR") == Decimal("11.6884")
+    assert ARCAEA.song_rating(9_937_688, 9.8, "NONE", clear_lamp="TRACK LOST") == Decimal("11.48844")
+    assert ARCAEA.song_rating(9_937_688, 9.8, "NONE", clear_lamp="HARD CLEAR") == Decimal("11.68844")
 
 
 def test_overall_potential_matches_arcaea_online_with_top_10_counted_twice() -> None:
@@ -50,6 +50,16 @@ def test_overall_potential_matches_arcaea_online_with_top_10_counted_twice() -> 
     )
 
     assert overall == Decimal("11.366")
+
+
+def test_chart_values_are_not_cut_before_summing() -> None:
+    """곡마다 버리고 더하면 전체 포텐셜이 사이트보다 낮게 나왔다(2026-12-12: 11.587이 11.586)."""
+    third = chart_rating(9_600_000, 10.0)  # 10.5333…
+    assert third is not None
+
+    total = overall_rating([third] * 3, [], best_size=3, new_size=0, divisor=1, places=1)
+
+    assert total == Decimal("31.6")
 
 
 def test_double_top_counts_the_highest_ones_whatever_the_order() -> None:

@@ -51,6 +51,7 @@ from services.game.rating_format import (
     rating_text,
     score_text,
     song_rating_text,
+    to_four_places,
 )
 from services.game.records import (
     ChartKey,
@@ -134,7 +135,7 @@ def _contribution(rating: Decimal | None, profile: GameProfile) -> str:
     # 넷째 자리에서 정확히 끝난다(반올림이 필요 없다). maimai는 나누지 않아 곡 레이팅 그대로다.
     if rating is None:
         return _UNKNOWN
-    share = rating / profile.rating_divisor
+    share = to_four_places(rating) / profile.rating_divisor
     # Arcaea(÷60)는 나눗셈이 안 끝난다 — 그때만 다섯째 자리에서 버린다(CHUNITHM ÷50·maimai ÷1은 그대로 끝난다).
     cut = share.quantize(Decimal("0.00001"), rounding=ROUND_DOWN)
     return str(share if cut == share else cut)
@@ -927,7 +928,7 @@ async def candidates(
             **tc.identity_cells(h.song_title, h.chart_type, h.difficulty, ctx.game),
             tc.CONST: tc.const_cell(h.const),
             tc.SCORE: tc.score_cell(h.current_score, percent=game_profile.score_is_percent),
-            _UPSIDE: cell(float(h.upside), str(h.upside)),
+            _UPSIDE: cell(float(h.upside), str(to_four_places(h.upside))),
         }
         if with_remaining:
             cells[remaining_name] = (

@@ -43,8 +43,9 @@ _SITE = "https://arcaea.lowiro.com"
 _COOKIE_NAME = "sid"
 # 초당 요청 수(2026-11-28 사용자 결정). 동기화는 난이도마다 10곡씩 페이지를 넘겨 친 곡 전부를 받는다.
 REQUEST_RATE = 5
-# API의 난이도 번호 → 코드. 3이 BYD, 4가 ETR이다(곡 DB와 대조해 확인). 5를 INS(Inscribed)로 보는 것은 추정이라 이
-# 번호의 요청은 실패해도 동기화를 막지 않는다.
+# API의 난이도 번호 → 코드. 3이 BYD, 4가 ETR이다(곡 DB와 대조해 확인). INS(Inscribed)는 게임에서 BYD 자리를 같이 써서
+# (ArcaeaOffline의 곡 자료 형식) 3으로 올 것으로 본다 — `_Converter.difficulty`가 가른다. 혹시 5로 올 때를 위한 요청은
+# 실기에서 확인되기 전까지 두고, 실패해도 동기화를 막지 않는다.
 DIFFICULTY_CODES: tuple[str, ...] = ("PST", "PRS", "FTR", "BYD", "ETR", "INS")
 _UNCONFIRMED_INDEX = 5
 # 재킷을 우선해서 가져오는 난이도 번호(PST·PRS·FTR) — BYD 등은 전용 그림일 수 있다.
@@ -237,8 +238,18 @@ class _Converter:
             self._titles[song_id] = self._songdb.title_for(_titles(entry), str(entry.get("artist") or "")) or song_id
         return self._titles[song_id]
 
+    def difficulty(self, entry: Mapping[str, Any]) -> str | None:
+        """기록의 난이도 코드. BYD 번호로 왔는데 그 곡에 BYD 채보가 없고 INS 채보가 있으면 INS다."""
+        code = _difficulty(entry)
+        if code != "BYD":
+            return code
+        song = self._songdb.song_by_title(self.title(entry))
+        if song is not None and "BYD" not in song.charts and "INS" in song.charts:
+            return "INS"
+        return code
+
     def play(self, entry: Mapping[str, Any], *, with_time: bool) -> ChartPlay | None:
-        difficulty, score = _difficulty(entry), entry.get("score")
+        difficulty, score = self.difficulty(entry), entry.get("score")
         if difficulty is None or not isinstance(score, int):
             return None
         clear, combo = _lamps(entry)
@@ -394,7 +405,7 @@ class ArcaeaNetService:
             ObservedConst(song_title=converter.title(entry), difficulty=difficulty, const=const,
                           artist=str(entry.get("artist") or ""))
             for entry in best
-            if (difficulty := _difficulty(entry)) is not None and (const := observed_const(entry)) is not None
+            if (difficulty := converter.difficulty(entry)) is not None and (const := observed_const(entry)) is not None
         ]
         await self._songdb.learn_consts(observed)
 
@@ -415,7 +426,7 @@ def yearly_play_counts(
     """(곡 DB 제목, "") → 난이도 → 올해 플레이 횟수(`yearly_play_count`)."""
     counts: dict[tuple[str, str], dict[str, int]] = {}
     for entry in scores:
-        difficulty, count = _difficulty(entry), entry.get("yearly_play_count")
+        difficulty, count = converter.difficulty(entry), entry.get("yearly_play_count")
         if difficulty is not None and isinstance(count, int):
             counts.setdefault((converter.title(entry), ""), {})[difficulty] = count
     return counts

@@ -49,7 +49,8 @@ def average_rating(
     known = [r for r in ratings if r is not None]
     if len(known) != len(ratings):
         return None
-    total = sum(known, Decimal(0))
+    # 곡 값을 버리지 않는 게임(Arcaea)은 합에 아주 작은 오차가 남는다 — 경계의 값이 한 칸 내려가지 않게 정리한다.
+    total = sum(known, Decimal(0)).quantize(Decimal("1e-8"))
     return (total / (divisor or len(ratings))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_DOWN)
 
 

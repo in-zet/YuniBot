@@ -16,6 +16,14 @@ def _fixed(value: Decimal | float | str, places: int) -> Decimal:
     return Decimal(str(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_DOWN)
 
 
+def to_four_places(value: Decimal) -> Decimal:
+    """넷째 자리보다 긴 값만 넷째 자리에서 버린다 — 곡 값을 버리지 않는 게임(Arcaea)의 파생 값을 그대로 보일 때 쓴다."""
+    exponent = value.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -4:
+        return value.quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
+    return value
+
+
 def song_rating_text(
     value: Decimal | float | str | None, *, unknown: str = UNKNOWN, places: int = SONG_RATING_PLACES
 ) -> str:

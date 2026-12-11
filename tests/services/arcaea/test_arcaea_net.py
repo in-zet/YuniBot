@@ -414,3 +414,23 @@ async def test_sync_survives_a_rejected_inscribed_request_and_prefers_base_chart
 
     assert {play.difficulty for play in snapshot.all_plays} == {"FTR", "BYD"}
     assert songdb.jacket_for("Sheriruth") == "https://webassets.lowiro.com/base.jpg"
+
+
+async def test_a_beyond_slot_record_of_a_song_with_only_inscribed_is_inscribed(conn, tmp_path: Path) -> None:
+    """INS는 게임에서 BYD 자리를 같이 쓴다. BYD 채보가 있는 곡은 그대로 BYD다."""
+    data = {"songs": [
+        {"title": "DEINOS", "artist": "B", "version": "7.0.0", "charts": [{"difficulty": "INS", "constant": 12.0}]},
+        {"title": "Testify", "artist": "v", "version": "4.0.0", "charts": [{"difficulty": "BYD", "constant": 12.0}]},
+    ]}
+    path = tmp_path / "ins.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    saved: dict[str, Any] = {}
+    adapter = _FakeAdapter(pages={3: [_entry("deinos", "DEINOS", 3, 9_800_000), _entry("testify", "Testify", 3, 9_800_000)]})
+    service, players, _ = await _service(conn, ArcaeaSongDbService(path, conn=conn), adapter, saved)
+    player = await players.create_player()
+    await service.login_with_cookie(player.id, "sid=abc")
+
+    snapshot = await service.fetch_snapshot(player.id)
+
+    assert {(p.song_title, p.difficulty) for p in snapshot.all_plays} == {("DEINOS", "INS"), ("Testify", "BYD")}
+    assert saved[player.id][("DEINOS", "")] == {"INS": 3}
