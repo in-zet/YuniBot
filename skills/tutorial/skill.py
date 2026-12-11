@@ -20,11 +20,12 @@ _DM_FAILED = "DM을 열지 못했어. 이 서버에서 나한테 오는 DM을 �
 _COMMANDS = (
     "- `/로그인 세가` — SEGA ID·비밀번호를(Arcaea는 `/로그인 아르케아`) 입력 창에 넣어 로그인한다(채팅으로는 절대 보내지 않는다). "
     "비밀번호는 저장하지 않고 로그인 세션만 암호화해 보관한다. 주 게임의 NET이 점검이면 다른 게임 NET으로 한다.\n"
-    "- `/동기화` — NET에서 내 기록을 가져온다(마이마이는 `game:마이마이`). 로그인한 뒤에 한다.\n"
+    "- \"동기화해줘\"라고 말한다(`/동기화`도 된다) — NET이나 Arcaea Online에서 내 기록을 가져온다"
+    "(\"마이마이 동기화해줘\"·\"아르케아 동기화해줘\"). 로그인한 뒤에 한다.\n"
     "- `/설정` — 주 게임 같은 설정을 바꾼다.\n"
     "- `/연결 시작`·`/연결 참여` — 부계정 같은 다른 디스코드 계정을 같은 플레이어로 묶는다.\n"
     "- 슬래시 없이 나를 멘션해서 말로 시킨다: \"레이팅표 그려줘\", \"베스트 보여줘\", \"곡 상수 찾아줘\", "
-    "\"이 점수면 레이팅 얼마야\" 같은 기록·곡·계산 기능."
+    "\"이 점수면 레이팅 얼마야\" 같은 기록·곡·계산 기능. Arcaea는 레이팅이 아니라 포텐셜이다(\"포텐셜표 그려줘\")."
 )
 
 
@@ -39,14 +40,15 @@ def _guidance() -> str:
         "- **한 턴에 한 단계만 한다.** 한 답장에서 여러 단계를 연달아 하지 않는다 — 도구를 많이 부르는 턴은 길어져 중간에 끊긴다. "
         "이미 로그인·동기화를 한 사람도 같다: 주 게임을 저장하고 상태를 확인한 턴은 \"레이팅표 그려 볼까?\"라고 묻는 데서 끝낸다.\n"
         "- 순서(필수):\n"
-        "  ① 주 게임이 뭔지(CHUNITHM·maimai). 답하면 바로 tutorial_set_main_game으로 저장하고 tutorial_status를 같이 부른다.\n"
+        "  ① 주 게임이 뭔지(CHUNITHM·maimai·Arcaea). 답하면 바로 tutorial_set_main_game으로 저장하고 tutorial_status를 같이 부른다.\n"
         "  ② 로그인. 하겠냐고 묻고, 하겠다고 하면 `/로그인 세가`(Arcaea가 주 게임이면 `/로그인 아르케아`)를 안내한다(입력 창이라 본인이 직접 해야 한다). "
-        "비밀번호를 채팅에 쓰지 말라고 꼭 말한다. 한 뒤엔 tutorial_status로 확인한다.\n"
+        "비밀번호를 채팅에 쓰지 말라고 꼭 말한다. 한 뒤엔 tutorial_status로 확인한다. 로그인 여부는 logged_in에서 주 게임 쪽을 본다"
+        "(CHUNITHM·maimai는 sega, Arcaea는 arcaea).\n"
         "  ③ 동기화. 로그인이 확인되면 \"기록을 가져올까?\"라고 묻고, 좋다고 하면 sync 스킬의 도구로 이 DM에서 바로 동기화한다"
-        "(`/동기화`를 직접 쳐도 된다). 끝난 뒤 tutorial_status로 확인한다.\n"
+        "(`/동기화`를 직접 쳐도 된다). 주 게임을 동기화한다. 끝난 뒤 tutorial_status로 확인한다.\n"
         "  ④ 레이팅표 최초 작성. 동기화가 되면 \"레이팅표 그려 볼까?\"라고 묻고, 좋다고 하면 그 다음 턴에 그려서 보여 준다. "
         "그리는 턴에는 report·image 스킬을 open_skill 두 번으로 한 번에 같이 펼친 뒤 도구를 부른다. "
-        "\"다음부터는 나를 멘션해서 '레이팅표 그려줘'라고 하면 돼\"라고 알려 준다.\n"
+        "\"다음부터는 나를 멘션해서 '레이팅표 그려줘'라고 하면 돼\"라고 알려 준다. Arcaea가 주 게임이면 \"레이팅표\" 대신 \"포텐셜표\"라고 한다.\n"
         "  ⑤ 어떤 기능을 자주 쓰고 싶은지 묻는다.\n"
         "  ⑥ 기본 명령 안내 — 반드시 한다. ⑤의 답이 \"다\"·\"전부\"·\"몰라\"처럼 애매해도 건너뛰지 않는다. "
         "아래 [알려 줄 기본 명령]을 짧은 목록(한 줄에 명령 하나와 한마디, 멘션 예시 문장 포함)으로 한 메시지에 보여 준다. "
@@ -84,7 +86,7 @@ async def tutorial_start(ctx: ToolContext) -> ToolResult:
             "이 대화 내용은 나중에 요약해서 기억해 둔다고 한 마디 알리고, 주 게임이 뭔지 하나만 묻는다(이미 정했으면 다음 질문으로)."
         ))],
         player_id=ctx.player_id, guild_id=ctx.guild_id,
-        fallback="안녕! 나는 유니야. 츄니즘이랑 마이마이 기록 보는 걸 도와줘. 우리 얘기는 요약해서 기억해 둘게. 먼저, 주로 치는 게임이 뭐야?",
+        fallback="안녕! 나는 유니야. 츄니즘·마이마이·아르케아 기록 보는 걸 도와줘. 우리 얘기는 요약해서 기억해 둘게. 먼저, 주로 치는 게임이 뭐야?",
     )
     try:
         session = await ctx.notify.open_dm_thread(
@@ -105,13 +107,13 @@ async def tutorial_start(ctx: ToolContext) -> ToolResult:
 
 @tool()
 async def tutorial_status(ctx: ToolContext) -> ToolResult:
-    """튜토리얼 진행 상태를 지금 시점으로 알려 준다: 주 게임, SEGA 로그인 여부, 게임별 동기화 여부. 튜토리얼에서 다음 단계로 넘어가기 전에 부른다."""
+    """튜토리얼 진행 상태를 지금 시점으로 알려 준다: 주 게임, 로그인 여부(sega는 CHUNITHM·maimai, arcaea는 Arcaea), 게임별 동기화 여부. 튜토리얼에서 다음 단계로 넘어가기 전에 부른다."""
     player = await ctx.players.get_player(ctx.player_id)
     tags = await ctx.players.tags_for(ctx.player_id)
     return ToolResult(data={
         "main_game": (player.main_game if player is not None else "") or None,
-        "logged_in": "sega-linked" in tags,
-        "synced": {"chunithm": "chunithm-synced" in tags, "maimai": "maimai-synced" in tags},
+        "logged_in": {"sega": "sega-linked" in tags, "arcaea": "arcaea-linked" in tags},
+        "synced": {game: f"{game}-synced" in tags for game in ("chunithm", "maimai", "arcaea")},
     })
 
 

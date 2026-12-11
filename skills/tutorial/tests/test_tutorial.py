@@ -101,7 +101,8 @@ async def test_status_reads_the_current_main_game_login_and_sync_tags(db: aiosql
     skill, notify = _load_skill(), _FakeNotify()
     ctx = await _ctx(db, notify)
     assert (await skill.tutorial_status(ctx)).data == {
-        "main_game": None, "logged_in": False, "synced": {"chunithm": False, "maimai": False},
+        "main_game": None, "logged_in": {"sega": False, "arcaea": False},
+        "synced": {"chunithm": False, "maimai": False, "arcaea": False},
     }
 
     await ctx.players.set_main_game(ctx.player_id, "maimai")
@@ -109,8 +110,14 @@ async def test_status_reads_the_current_main_game_login_and_sync_tags(db: aiosql
     await ctx.players.set_status_tag(ctx.player_id, "maimai-synced", source="test")
 
     assert (await skill.tutorial_status(ctx)).data == {
-        "main_game": "maimai", "logged_in": True, "synced": {"chunithm": False, "maimai": True},
+        "main_game": "maimai", "logged_in": {"sega": True, "arcaea": False},
+        "synced": {"chunithm": False, "maimai": True, "arcaea": False},
     }
+
+    await ctx.players.set_status_tag(ctx.player_id, "arcaea-linked", source="test")
+    await ctx.players.set_status_tag(ctx.player_id, "arcaea-synced", source="test")
+    data = (await skill.tutorial_status(ctx)).data
+    assert data["logged_in"]["arcaea"] and data["synced"]["arcaea"]
 
 
 async def test_start_refuses_a_second_open_thread_and_reports_dm_failures(db: aiosqlite.Connection) -> None:
