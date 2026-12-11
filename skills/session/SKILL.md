@@ -7,7 +7,7 @@ examples:
   - 가장 최근 겜플 세션 불러와 줘
   - 10월 5일 세션 보여줘
   - 10월 5일 후기 남길게
-triggers: [세션, 후기]
+triggers: [세션, 후기, 증가, 늘었]
 category: 세션과 후기
 games: [chunithm, maimai]
 version: 1
