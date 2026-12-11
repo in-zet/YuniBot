@@ -183,7 +183,7 @@ def _metric_text(key: str, value: Decimal | None, profile: GameProfile) -> str:
 
 @tool()
 async def profile(ctx: ToolContext, player: PlayerRef | None = None, game: GameRef | None = None) -> ToolResult:
-    """닉네임, 레이팅·베스트 평균·신곡 평균(CHUNITHM은 베스트 30·신곡 20, maimai는 구곡 35·신곡 15)의 지금 값과 마지막 동기화 시각을 보여준다. player를 비우면 본인이다."""
+    """닉네임, 레이팅·베스트 평균·신곡 평균(CHUNITHM은 베스트 30·신곡 20, maimai는 구곡 35·신곡 15)의 지금 값, 전체 플레이 수("몇 판 했어" — CHUNITHM·maimai는 크레딧 수, Arcaea는 scope부터의 플레이 횟수), 마지막 동기화 시각을 보여준다. player를 비우면 본인이다."""
     target = await _target_player(ctx, player)
     if isinstance(target, ToolResult):
         return target
@@ -208,8 +208,17 @@ async def profile(ctx: ToolContext, player: PlayerRef | None = None, game: GameR
     lines = [
         f"{summary.nickname or '(닉네임 없음)'}",
         *(f"{label}  {data[key]}" for key, label in labels.items()),
-        f"마지막 동기화  {summary.last_synced_at}",
     ]
+    plays_label = game_profile.total_plays_label
+    if summary.total_plays is None:
+        data["total_plays"] = {"label": plays_label, "current": "아직 모름"}
+    else:
+        state = await ctx.play_counts.state(target.id)
+        scope = _play_count_scope(state) if state is not None else ""
+        data["total_plays"] = {"label": plays_label, "current": summary.total_plays, **({"scope": scope} if scope else {})}
+        count = f"{scope} {summary.total_plays:,}회" if scope else f"{summary.total_plays:,}"
+        lines.append(f"{plays_label.ljust(8)}  {count}")
+    lines.append(f"마지막 동기화  {summary.last_synced_at}")
     return ToolResult(data=data, display=Display(content="\n".join(lines)), display_mode="optional")
 
 

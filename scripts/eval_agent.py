@@ -292,7 +292,8 @@ async def seed_arcaea_fixture(*, executor: ToolExecutor, player_id: str, tags: f
         plays.append(ChartPlay(song_title=hit.song.title, difficulty=hit.chart.difficulty, score=score, rank=rank,
                                clear_lamp=clear, combo_lamp=combo))
     ctx = ToolContext(player_id=player_id, tags=tags, services={}, event_bus=executor.event_bus, game="arcaea")
-    await records.save_sync(player_id, SyncSnapshot(profile=ProfileSnapshot(username="EVAL"), all_plays=plays), ctx)
+    profile = ProfileSnapshot(username="EVAL", total_plays=812)
+    await records.save_sync(player_id, SyncSnapshot(profile=profile, all_plays=plays), ctx)
     return len(plays)
 
 

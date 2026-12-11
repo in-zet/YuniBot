@@ -316,6 +316,15 @@ async def test_profile_does_not_show_change_since_previous_sync(skill: ModuleTyp
     assert "+0.04" not in content and "비교할 직전 기록 없음" not in content
 
 
+async def test_profile_says_total_plays_are_unknown_when_the_sync_did_not_store_them(skill: ModuleType) -> None:
+    f = _ctx(records=_FakeRecords(summaries={"me": _SUMMARY}))
+
+    result = await skill.profile(f.ctx)
+
+    assert result.data["total_plays"] == {"label": "크레딧", "current": "아직 모름"}
+    assert "크레딧" not in _content(result)
+
+
 async def test_profile_never_synced(skill: ModuleType) -> None:
     f = _ctx()
 

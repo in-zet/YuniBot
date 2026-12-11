@@ -85,6 +85,8 @@ async def test_profile_says_potential_and_has_no_new_frame_line(skill, conn, tmp
     content = result.display.content if result.display else ""
     assert "포텐셜" in content and "베스트 50" in content and "신곡" not in content
     assert result.data["computed_rating"] == "4.508"  # 12곡뿐이라 나머지 38칸은 0이다 and "new20_average" not in result.data
+    assert result.data["total_plays"] == {"label": "플레이", "current": 812, "scope": "2026년부터"}
+    assert "2026년부터 812회" in content
 
 
 async def test_best_is_one_frame_and_the_top_ten_count_twice(skill, conn, tmp_path) -> None:

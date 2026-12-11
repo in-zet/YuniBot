@@ -258,6 +258,16 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="아르케아/포텐셜", question="아르케아 내 포텐셜 얼마야?",
         must_call_any=("report_profile", "report_best"), must_args=(("report_profile", "game", "아르케아|arcaea|Arcaea"),),
     ),
+    # "몇 판"에 못 센다며 상수표를 붙였다(2026-12-12 사용자 지적).
+    Scenario(
+        name="아르케아/몇 판", question="나 아르케아 몇판했음?",
+        must_call=("report_profile",), must_args=(("report_profile", "game", "아르케아|arcaea|Arcaea"),),
+        must_not_call=("report_const_table",), must_not_say=("못 세", "셀 수 없", "합산", "알 수 없"),
+    ),
+    Scenario(  # 평가의 츄니즘 기록에는 크레딧 수가 없다 — 모른다고만 한다.
+        name="기록/몇 판 모름", question="나 츄니즘 몇 판 했어?",
+        must_call=("report_profile",), must_not_call=("report_const_table",), must_not_say=_NO_NUDGE,
+    ),
     Scenario(
         name="아르케아/베스트 그림", question="아르케아 베스트 50 그림으로 뽑아 줘",
         shown_from=("report_best",), must_call=("image_table_image",),

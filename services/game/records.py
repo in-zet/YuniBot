@@ -206,6 +206,7 @@ class SyncLogSummary:
     best30_average: Decimal | None  # 지금 시점 records_pb 기준(latest_sync_summary 참고)
     new20_average: Decimal | None  # 지금 시점 records_pb 기준
     last_synced_at: str
+    total_plays: int | None = None  # 그 동기화 때의 전체 크레딧(Arcaea는 쌓은 플레이 수). 모르면 None
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -733,7 +734,7 @@ class RecordsService:
         다시 훑어 계산한다 — 그래서 "그 동기화 시점"이 아니라 "지금" 값이다(동기화 사이에
         records_pb가 바뀌는 길은 save_sync뿐이라 보통은 같다)."""
         cursor = await self._conn.execute(
-            "SELECT nickname, computed_rating, synced_at FROM records_sync_log "
+            "SELECT nickname, computed_rating, synced_at, total_plays FROM records_sync_log "
             "WHERE player_id = ? AND game = ? ORDER BY synced_at DESC LIMIT 1",
             (player_id, self._game),
         )
@@ -749,6 +750,7 @@ class RecordsService:
             best30_average=metrics.best30_average,
             new20_average=metrics.new20_average,
             last_synced_at=row["synced_at"],
+            total_plays=row["total_plays"],
         )
 
     async def rating_deltas(self, player_id: str) -> RatingDeltas | None:
