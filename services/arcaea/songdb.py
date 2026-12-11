@@ -2,6 +2,7 @@
 """Arcaea 곡 DB. 공식 곡·상수 목록이 없어 비공식 자료 DoriTran/arcaea-chart-constant-wiki(MIT, 일본 위키
 wikiwiki.jp/arcaea를 긁은 것)의 `songs.json`을 `data/arcaea/`에 캐시해 두고 읽는다(저장소에는 넣지 않는다). 거기에 없는
 곡·채보와 다른 언어 제목·읽는 법은 zkldi/Tachi 자료(`tachi.py`)로 보충한다 — 이미 있는 값은 바꾸지 않는다.
+그래도 빠진 새 곡의 상수와 재킷은 영문 팬 위키(`fanwiki.py`)에서 하루에 한 번 채운다.
 
 2026-11-28 Arcaea Online 베스트 50의 곡별 포텐셜과 대조해 상수가 있는 41채보 중 40개가 맞았다. 상수가 빈 채보는 대부분
 만우절·숨김 곡(레벨 "-"·"?")이다. 같은 제목의 다른 곡(Genesis, Quon)은 제목 뒤에 작곡가를 붙여 가른다.
@@ -26,8 +27,9 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import aiosqlite
+import httpx
 
-from services.arcaea import tachi
+from services.arcaea import fanwiki, tachi
 from services.arcaea.profile import ARCAEA
 from services.game.songdb import ChartRecord, SongDb, SongRecord, alias_key
 
@@ -36,10 +38,19 @@ logger = logging.getLogger(__name__)
 SONGS_URL = "https://raw.githubusercontent.com/DoriTran/arcaea-chart-constant-wiki/main/public/data/songs.json"
 _REFRESH_INTERVAL_SECONDS = 24 * 3600
 _RETRY_INTERVAL_SECONDS = 3600
+# 팬 위키에서 한 번에 받는 곡 문서 수의 상한(남은 것은 한 시간 뒤).
+_MAX_WIKI_PAGES = 40
 
 
 class _HttpGetJson(Protocol):
     async def get_json(self, url: str) -> Any: ...
+    async def get(self, url: str, *, use_cache: bool = True) -> httpx.Response: ...
+
+
+async def _get_text(http: _HttpGetJson, url: str) -> str:
+    response = await http.get(url, use_cache=False)  # 읽은 결과를 스스로 캐시한다
+    response.raise_for_status()
+    return response.text
 
 
 def _text(value: Any) -> str:
@@ -170,9 +181,20 @@ def _pick(index: dict[str, list[SongRecord]], titles: Sequence[str], artist: str
     return None
 
 
-def _fill_charts(song: SongRecord, extra: tachi.TachiSong) -> None:
+def _match(
+    index: dict[str, list[SongRecord]], titles: Sequence[str], artist: str, copies: int
+) -> SongRecord | None:
+    """다른 자료의 곡에 맞는 곡. 그 자료에 같은 제목 곡이 여럿이면(`copies`) 작곡가까지 맞아야 한다 — 우리에게 하나만
+    있다고 다른 곡의 채보를 거기에 붙이지 않는다."""
+    song = _pick(index, titles, artist)
+    if song is not None and copies > 1 and title_key(song.artist) != title_key(artist):
+        return None
+    return song
+
+
+def _fill_charts(song: SongRecord, charts: Iterable[ChartRecord]) -> None:
     """없는 채보를 더하고, 있는 채보는 빈 상수·노트 수·레벨만 채운다."""
-    for chart in extra.charts:
+    for chart in charts:
         mine = song.charts.get(chart.difficulty)
         if mine is None:
             song.charts[chart.difficulty] = replace(chart)
@@ -199,7 +221,11 @@ def _new_song(extra: tachi.TachiSong) -> SongRecord:
 def _supplement(songs: dict[str, SongRecord], extras: Sequence[tachi.TachiSong]) -> None:
     """Tachi 자료를 곡 목록에 합친다: 빠진 곡·채보, 다른 언어 제목(`other_titles`), 읽는 법(`aliases`)."""
     index = _index_by_title(songs.values())
-    found = [(extra, _pick(index, (extra.title, *extra.alt_titles), extra.artist)) for extra in extras]
+    copies = Counter(title_key(extra.title) for extra in extras)
+    found = [
+        (extra, _match(index, (extra.title, *extra.alt_titles), extra.artist, copies[title_key(extra.title)]))
+        for extra in extras
+    ]
     by_game_id = {game_id: song for extra, song in found if song is not None for game_id in extra.game_ids}
     names: dict[str, list[str]] = {}  # 곡 제목 → 더할 별칭
     for extra, song in found:
@@ -214,7 +240,7 @@ def _supplement(songs: dict[str, SongRecord], extras: Sequence[tachi.TachiSong])
             if song.title in songs:
                 continue  # 같은 제목의 다른 곡을 작곡가로도 못 가렸다
             songs[song.title] = song
-        _fill_charts(song, extra)
+        _fill_charts(song, extra.charts)
         others = [text for text in titles if title_key(text) != title_key(_base_title(song))]
         song.other_titles = tuple(dict.fromkeys((*song.other_titles, *others)))
         if variant_of is not None and len(extra.charts) == 1:
@@ -231,6 +257,37 @@ def _supplement(songs: dict[str, SongRecord], extras: Sequence[tachi.TachiSong])
             alias for alias in aliases
             if len(owners[alias_key(alias)]) == 1 and title_owner.get(alias_key(alias), title) == title
         ))
+
+
+def _index_other_titles(songs: Iterable[SongRecord]) -> dict[str, list[SongRecord]]:
+    index: dict[str, list[SongRecord]] = {}
+    for song in songs:
+        for title in song.other_titles:
+            index.setdefault(title_key(title), []).append(song)
+    return index
+
+
+def _merge_wiki(songs: dict[str, SongRecord], entries: Iterable[fanwiki.WikiSong]) -> None:
+    """팬 위키 곡을 합친다: 빈 곳(곡·채보·상수·노트 수·재킷)만 채운다."""
+    index, others = _index_by_title(songs.values()), _index_other_titles(songs.values())
+    for entry in entries:
+        song = (
+            _match(index, (entry.title,), entry.artist, entry.copies)
+            or _match(others, (entry.title,), entry.artist, entry.copies)
+        )
+        if song is None:
+            same = index.get(title_key(entry.title), [])
+            # 같은 제목 곡이 위키만큼 이미 있으면 그중 어느 것인지 못 가린 것이다 — 새 곡으로 만들지 않는다.
+            title = f"{entry.title} ({entry.artist})" if same else entry.title
+            if len(same) >= entry.copies or title in songs:
+                continue
+            song = SongRecord(
+                title=title, aliases=(), artist=entry.artist, id=-1, pack=entry.pack,
+                version=_major_version(entry.version or ""),
+            )
+            songs[song.title] = song
+        _fill_charts(song, entry.charts)
+        song.jacket = song.jacket or entry.jacket
 
 
 @dataclass(slots=True, kw_only=True, frozen=True)
@@ -252,6 +309,9 @@ class ArcaeaSongDbService(SongDb):
         self._cache_path = cache_path
         self._tachi_path = cache_path.with_name("tachi.json")
         self._next_refresh_at = 0.0
+        self._wiki_path = cache_path.with_name("fanwiki.json")
+        self._next_wiki_at = 0.0
+        self._wiki: dict[str, fanwiki.WikiSong] = {}  # 곡 문서 주소 → 읽은 곡
         self._observed: dict[tuple[str, str], ObservedConst] = {}
         self._title_index: dict[str, list[SongRecord]] = {}
         self._other_index: dict[str, list[SongRecord]] = {}  # 다른 언어 제목 → 곡
@@ -269,12 +329,19 @@ class ArcaeaSongDbService(SongDb):
                 self._extras = tachi.parse(cached["songs"], cached["charts"])
             except (OSError, ValueError, KeyError, TypeError):
                 logger.warning("Arcaea 보충 자료 캐시를 읽지 못했다", exc_info=True)
+        if self._wiki_path.is_file():
+            try:
+                cached = json.loads(self._wiki_path.read_text(encoding="utf-8"))
+                self._wiki = {url: fanwiki.WikiSong.from_json(song) for url, song in cached.items()}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                logger.warning("Arcaea 팬 위키 캐시를 읽지 못했다", exc_info=True)
         self._rebuild()
 
     def _rebuild(self) -> None:
-        """기본 자료 → Tachi 보충 → 거꾸로 낸 상수 → 공식 재킷 순서로 곡 목록을 처음부터 다시 만든다."""
+        """기본 자료 → Tachi 보충 → 팬 위키 → 거꾸로 낸 상수 → 공식 재킷 순서로 곡 목록을 처음부터 다시 만든다."""
         songs = _load(self._entries)
         _supplement(songs, self._extras)
+        _merge_wiki(songs, self._wiki.values())
         for observed in self._observed.values():
             song = songs.get(observed.song_title)
             if song is None:
@@ -295,10 +362,7 @@ class ArcaeaSongDbService(SongDb):
         self._songs = songs
         self._available_intl = set(songs)
         self._title_index = _index_by_title(songs.values())
-        self._other_index = {}
-        for song in songs.values():
-            for title in song.other_titles:
-                self._other_index.setdefault(title_key(title), []).append(song)
+        self._other_index = _index_other_titles(songs.values())
 
     async def load_observed(self) -> None:
         """저장해 둔 거꾸로 낸 상수를 읽어 덮는다(봇이 켜질 때 한 번)."""
@@ -374,6 +438,64 @@ class ArcaeaSongDbService(SongDb):
 
     async def refresh_periodic(self, http: _HttpGetJson, *, now: float) -> None:
         _ = await self.refresh_if_due(http, now=now)
+        # 팬 위키는 곡 문서를 여러 번 받아 오래 걸려서 봇이 켜질 때가 아니라 여기서만 본다.
+        _ = await self.refresh_wiki_if_due(http, now=now)
+
+    async def refresh_wiki_if_due(self, http: _HttpGetJson, *, now: float) -> bool:
+        if now < self._next_wiki_at:
+            return False
+        complete = await self.refresh_wiki(http)
+        self._next_wiki_at = now + (_REFRESH_INTERVAL_SECONDS if complete else _RETRY_INTERVAL_SECONDS)
+        return complete
+
+    def _lacks(self, listed: fanwiki.ListedSong, copies: int) -> bool:
+        """팬 위키 목록의 곡에 대해 곡 DB에 빠진 것(곡, 재킷, 채보의 상수)이 있는가."""
+        song = (
+            _match(self._title_index, (listed.title,), listed.artist, copies)
+            or _match(self._other_index, (listed.title,), listed.artist, copies)
+        )
+        if song is None or song.jacket is None:
+            return True
+        for column in listed.levels:
+            codes = ("BYD", "INS") if column == "BYD" else (column,)
+            if not any((chart := song.charts.get(code)) is not None and chart.const is not None for code in codes):
+                return True
+        return False
+
+    async def refresh_wiki(self, http: _HttpGetJson) -> bool:
+        """팬 위키 곡 목록을 보고 빠진 것이 있는 곡의 문서만 받는다. 위키에 아직 값이 없는 곡은 다음에 또 받는다. 받아야 할
+        것을 전부 받았으면 True."""
+        try:
+            listed = fanwiki.parse_list(await _get_text(http, fanwiki.SONG_LIST_URL))
+        except Exception:
+            logger.warning("Arcaea 팬 위키 곡 목록을 못 받았다", exc_info=True)
+            return False
+        pages: dict[str, fanwiki.ListedSong] = {}  # 문서 주소 → 그 문서의 첫 줄(원곡 제목)
+        for row in listed:
+            pages.setdefault(row.url, row)
+        copies = Counter(title_key(row.title) for row in pages.values())
+        wanted = list(dict.fromkeys(row.url for row in listed if self._lacks(row, copies[title_key(row.title)])))
+        complete = len(wanted) <= _MAX_WIKI_PAGES
+        fetched: dict[str, fanwiki.WikiSong] = {}
+        for url in wanted[:_MAX_WIKI_PAGES]:
+            try:
+                # 제목·작곡가는 목록의 것(게임 표기)을 쓴다 — 문서 제목은 "[null set]"을 못 쓰고 "(Arknights)"가 붙는다.
+                row = pages[url]
+                fetched[url] = replace(
+                    fanwiki.parse_song(await _get_text(http, url)), title=row.title, artist=row.artist,
+                    copies=copies[title_key(row.title)],
+                )
+            except Exception:
+                logger.warning("Arcaea 팬 위키 곡 문서를 못 읽었다: %s", url, exc_info=True)
+                complete = False
+        if fetched:
+            self._wiki |= fetched
+            await asyncio.to_thread(
+                _write_cache, self._wiki_path, {url: song.to_json() for url, song in self._wiki.items()}
+            )
+            self._rebuild()
+        logger.info("Arcaea 팬 위키: 빠진 곡 문서 %d개 중 %d개를 읽었다", len(wanted), len(fetched))
+        return complete
 
     async def refresh_if_due(self, http: _HttpGetJson, *, now: float) -> bool:
         """받은 지 하루가 안 됐으면 아무것도 안 한다. 실패하면 한 시간 뒤에 다시 시도한다. 받았으면 True."""

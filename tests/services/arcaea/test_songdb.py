@@ -6,9 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
-from services.arcaea import tachi
+from services.arcaea import fanwiki, tachi
 from services.arcaea.profile import ARCAEA
 from services.arcaea.songdb import SONGS_URL, ArcaeaSongDbService
 
@@ -70,6 +71,9 @@ class _Http:
         if self.error is not None:
             raise self.error
         return {tachi.SONGS_URL: _TACHI_SONGS, tachi.CHARTS_URL: _TACHI_CHARTS}.get(url, self.data)
+
+    async def get(self, url: str, *, use_cache: bool = True) -> httpx.Response:
+        raise self.error or OSError(url)
 
 
 @pytest.fixture
@@ -238,3 +242,108 @@ async def test_official_jacket_comes_first_and_beyond_art_only_fills_gaps(cache:
 
     assert db.jacket_for("Fracture Ray") == "https://webassets.lowiro.com/base.jpg"
     assert db.jacket_fallback_for("Fracture Ray") == "https://wiki/wrong.webp"
+
+
+def _row(title: str, artist: str, levels: tuple[str, str, str, str, str]) -> str:
+    cells = "".join(f"<td>{level}</td>" for level in levels)
+    return (f'<tr><td><a href="/wiki/{title}">{title}</a></td><td></td><td>{artist}</td><td>1</td><td>?</td>'
+            f"{cells}<td>pack</td><td>7.3.0</td></tr>")
+
+
+def _page(title: str, artist: str, difficulties: list[tuple[str, str, str, str]]) -> str:
+    def block(name: str, values: list[str]) -> str:
+        last = len(values) - 1
+        cells = "".join(f'<div class="data{" data-last" if i == last else ""}">{v}</div>\n' for i, v in enumerate(values))
+        return f'<div class="label">{name}</div>\n{cells}'
+
+    labels, levels, constants, notes = (list(column) for column in zip(*difficulties, strict=True))
+    return (f'<h1>{title}</h1><img src="//static.example/thumb/Songs_{title}.jpg"><div>'
+            + block("Artist", [artist]) + block("Pack", ["Mobile Collab Switch Other"])
+            + block("Difficulty", labels) + block("Level", levels) + block("Constant", constants) + block("Notes", notes)
+            + block("Version (Date)", ["Mobile v7.3.0 (2026-11-17)"]) + "</div>")
+
+
+_LIST = "<table class='wikitable'>" + "".join([
+    _row("Radiant", "Mary", ("3", "6", "8+", "10", "-")),
+    _row("[X]", "Blacklolita", ("4", "-", "10", "-", "-")),  # 다 있지만 재킷이 없다
+    _row("Genesis", "Somebody else", ("-", "-", "8", "-", "-")),
+]) + "</table>"
+_PAGES = {
+    "Radiant": _page("Radiant", "Mary", [("[Past]", "3", "3.5", "706"), ("[Eternal]", "10", "?", "1325")]),
+    "[X]": _page("[X]", "Blacklolita", [("[Future]", "10", "1.0", "1")]),
+    "Genesis": _page("Genesis", "Somebody else", [("[Future]", "8", "8.0", "1")]),
+}
+
+
+class _Wiki:
+    def __init__(self) -> None:
+        self.urls: list[str] = []
+
+    async def get_json(self, url: str) -> Any:
+        raise AssertionError(url)
+
+    async def get(self, url: str, *, use_cache: bool = True) -> httpx.Response:
+        self.urls.append(url.rsplit("/", 1)[1])
+        text = _LIST if url == fanwiki.SONG_LIST_URL else _PAGES[url.rsplit("/", 1)[1]]
+        return httpx.Response(200, text=text, request=httpx.Request("GET", url))
+
+
+async def test_fan_wiki_fills_new_songs_and_jackets_and_reads_only_what_is_missing(cache: Path) -> None:
+    db, wiki = ArcaeaSongDbService(cache), _Wiki()
+
+    assert await db.refresh_wiki(wiki)
+
+    # Genesis는 우리에게 두 곡인데 작곡가가 어느 쪽과도 안 맞아 못 가린다 — 새 곡을 만들지 않는다.
+    assert wiki.urls == ["Song_list", "Radiant", "[X]", "Genesis"]
+    assert db.song_by_title("Genesis") is None
+    for loaded in (db, ArcaeaSongDbService(cache)):  # 캐시에서도 다시 읽는다
+        radiant = loaded.song_by_title("Radiant")
+        assert radiant is not None and (radiant.pack, radiant.version) == ("Collab", "7.0")
+        assert loaded.const_for("Radiant", "PST") == 3.5 and loaded.const_for("Radiant", "ETR") is None
+        assert radiant.jacket == "https://static.example/thumb/Songs_Radiant.jpg"
+        assert loaded.const_for("[X]", "FTR") == 10.6  # 있는 값은 안 바꾼다
+        assert loaded.jacket_for("[X]") == "https://static.example/thumb/Songs_[X].jpg"
+
+    wiki.urls.clear()
+    assert await db.refresh_wiki(wiki)
+    assert wiki.urls == ["Song_list", "Radiant", "Genesis"]  # 상수가 아직 빈 곡은 또 본다
+
+
+async def test_fan_wiki_runs_in_the_periodic_refresh_not_at_startup(cache: Path) -> None:
+    db = ArcaeaSongDbService(cache)
+    http = _Http(_DATA)
+    await db.refresh_on_startup(http)
+    assert fanwiki.SONG_LIST_URL not in http.urls
+
+    assert not await db.refresh_wiki_if_due(_Http(error=OSError("down")), now=10.0)
+    assert not await db.refresh_wiki_if_due(_Wiki(), now=11.0)  # 실패하면 한 시간 뒤
+    assert await db.refresh_wiki_if_due(_Wiki(), now=10.0 + 3600)
+
+
+async def test_fan_wiki_keeps_two_songs_of_the_same_title_apart_and_uses_the_listed_title(cache: Path) -> None:
+    listed = "<table class='wikitable'>" + "".join([
+        _row("Genesis [x]", "Crywolf", ("-", "-", "8", "-", "-")).replace("/wiki/Genesis [x]", "/wiki/Genesis_(x)"),
+        _row("[X]", "Blacklolita", ("4", "-", "10", "-", "-")),
+        _row("[X]", "Other", ("-", "-", "-", "9", "-")).replace('/wiki/[X]"', '/wiki/X_(Other)"'),
+    ]) + "</table>"
+    pages = {
+        "Genesis_(x)": _page("Genesis (x)", "Crywolf", [("[Future]", "8", "8.0", "1")]),
+        "[X]": _page("[X]", "Blacklolita", [("[Future]", "10", "10.6", "1")]),
+        "X_(Other)": _page("[X] (Other)", "Other", [("[Eternal]", "9", "9.0", "1")]),
+    }
+
+    class _Two(_Wiki):
+        async def get(self, url: str, *, use_cache: bool = True) -> httpx.Response:
+            name = url.rsplit("/", 1)[1]
+            return httpx.Response(200, text=listed if name == "Song_list" else pages[name],
+                                  request=httpx.Request("GET", url))
+
+    db = ArcaeaSongDbService(cache)
+    assert await db.refresh_wiki(_Two())
+
+    assert db.song_by_title("Genesis [x]") is not None
+    original = db.song_by_title("[X]")
+    assert original is not None and "ETR" not in original.charts  # 다른 곡의 채보가 붙지 않는다
+    assert db.const_for("[X] (Other)", "ETR") == 9.0
+    assert db.title_for(["[X]"], "Other") == "[X] (Other)"
+    assert db.title_for(["[X]"], "Blacklolita") == "[X]"
