@@ -48,6 +48,7 @@ async def db() -> AsyncGenerator[aiosqlite.Connection]:
     conn.row_factory = aiosqlite.Row
     await conn.executescript(_FOLDERS_SQL.read_text())
     await conn.executescript(_FOLDERS_SQL.with_name("002_chart_type.sql").read_text())
+    await conn.executescript(_FOLDERS_SQL.with_name("003_position.sql").read_text())
     try:
         yield conn
     finally:
@@ -86,9 +87,9 @@ async def test_std_and_dx_of_the_same_song_are_separate_folder_entries(skill, db
     table = shown.table
     assert table is not None
     assert [c.name for c in table.columns] == [tc.SONG, tc.CHART_TYPE, tc.DIFFICULTY, tc.CONST]
-    assert [tc.row_chart_key(r) for r in table.rows] == [("Both", "DX", "MAS"), ("Both", "STD", "MAS")]
-    assert [r.cell(tc.CONST).text for r in table.rows] == ["13.7", "12.6"]
-    assert "1. Both  DX  MAS  상수 13.7" in render_text(table).content
+    assert [tc.row_chart_key(r) for r in table.rows] == [("Both", "STD", "MAS"), ("Both", "DX", "MAS")]  # 넣은 순서
+    assert [r.cell(tc.CONST).text for r in table.rows] == ["12.6", "13.7"]
+    assert "1. Both  STD  MAS  상수 12.6" in render_text(table).content
 
 
 async def test_remove_chart_only_removes_the_given_chart_type(skill, db, songdb) -> None:

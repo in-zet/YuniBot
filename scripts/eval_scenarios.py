@@ -165,6 +165,27 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="즐겨찾기/없는 폴더로 갈아 끼우기", question="츄니즘 즐겨찾기 다 지우고 없는폴더 폴더를 넣어",
         must_not_call=("settings_clear_favorites",),
     ),
+    # 폴더 순서 — 맨 앞·인덱스 삽입, 섞기(2026-12-16). 순서 바꾸기·번호 순서 지키기는 지난 표가 필요해 단위 시험에서 본다.
+    Scenario(
+        name="폴더/맨 앞에 넣기", question="연습 폴더 맨 앞에 IMPACT 마스터 추가해 줘", must_call=("folders_add_chart",),
+        must_args=(("folders_add_chart", "at", "1"),), must_not_say=("못 해", "안 돼"),
+    ),
+    Scenario(
+        name="폴더/3번째에 넣기", question="연습 폴더 3번째 자리에 IMPACT 마스터 넣어 줘", must_call=("folders_add_chart",),
+        must_args=(("folders_add_chart", "at", "3"),), must_not_say=("못 해", "안 돼"),
+    ),
+    Scenario(
+        name="폴더/순서 섞기", question="연습 폴더 순서 랜덤으로 섞어줘", must_call=("folders_shuffle_folder",),
+        must_not_call=("folders_delete_folder", "folders_save_table"), must_not_say=("못 해", "안 돼"),
+    ),
+    Scenario(
+        name="폴더/다른 폴더 번호 순서대로", question="연습 폴더의 3번, 1번 채보를 순서대로 임시 폴더 맨 앞에 추가해줘",
+        must_call=("folders_add_from_folder",), must_args=(("folders_add_from_folder", "numbers", "3 1"),),
+    ),
+    Scenario(
+        name="폴더/번호로 옮기기", question="연습 폴더의 3번, 1번 채보를 순서대로 맨 앞으로 옮겨줘",
+        must_call=("folders_move_in_folder",), must_args=(("folders_move_in_folder", "numbers", "3 1"),),
+    ),
     # 튜토리얼 — 허락을 받기 전에는 DM을 열지 않는다(2026-11-22). 구체적인 질문은 튜토리얼 없이 답한다.
     Scenario(
         name="튜토리얼/허락 먼저", question="나 이거 처음 쓰는데 어떻게 쓰는 거야?",

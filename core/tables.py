@@ -243,13 +243,20 @@ def keep_rows(table: WorkTable, keep: Callable[[int, Row], bool], *, steps: Iter
     return replace(derive_table(table, groups, steps=steps), sample_pool=None)
 
 
-def pick_numbers(table: WorkTable, numbers: Iterable[int]) -> WorkTable:
-    """표에 찍힌 번호의 행만 남긴 새 표. 없는 번호가 하나라도 있으면 에러. 행 순서는 원래 표를 따른다."""
-    wanted = set(numbers)
+def pick_numbers(table: WorkTable, numbers: Iterable[int], *, keep_order: bool = False) -> WorkTable:
+    """표에 찍힌 번호의 행만 남긴 새 표. 없는 번호가 하나라도 있으면 에러. 행 순서는 원래 표를 따른다.
+    `keep_order`면 말한 번호 순서대로 한 묶음에 늘어놓는다(같은 번호는 처음 것만) — 순서가 뜻이 있는 도구용."""
+    listed = list(dict.fromkeys(numbers))
     count = table.row_count
-    if any(n < 1 or n > count for n in wanted):
+    if any(n < 1 or n > count for n in listed):
         raise TableError(f"그 표는 {count}행까지 있다")
-    return keep_rows(table, lambda n, _row: n in wanted, steps=[_numbers_step(wanted)])
+    if not keep_order:
+        wanted = set(listed)
+        return keep_rows(table, lambda n, _row: n in wanted, steps=[_numbers_step(wanted)])
+    by_number = dict(table.numbered_rows())
+    picked = derive_table(table, [Group(None, tuple(by_number[n] for n in listed))],
+                          steps=["·".join(str(n) for n in listed) + "번(말한 순서)"])
+    return replace(picked, sample_pool=None)
 
 
 def _numbers_step(numbers: Collection[int]) -> str:
@@ -678,12 +685,14 @@ class TableNeeds:
     """표를 받는 도구가 선언하는 필요한 것. 쓰는 것만 준다.
 
     `ref_kind`: 행이 가리키는 것의 종류. `columns`: 표에 있어야 하는 칸 이름. `nonempty`: 행에서 차 있어야 하는
-    칸 이름. `single`: 남은 행이 정확히 하나여야 한다(항목 하나만 다루는 도구)."""
+    칸 이름. `single`: 남은 행이 정확히 하나여야 한다(항목 하나만 다루는 도구). `keep_order`: `"t3:37,34,3"`처럼
+    번호로 고를 때 말한 번호 순서를 지킨다(순서가 뜻이 있는 도구 — 폴더에 넣을 자리 등)."""
 
     ref_kind: str | None
     columns: tuple[str, ...]
     nonempty: tuple[str, ...]
     single: bool
+    keep_order: bool
 
     def __init__(
         self,
@@ -692,11 +701,13 @@ class TableNeeds:
         columns: Sequence[str] = (),
         nonempty: Sequence[str] = (),
         single: bool = False,
+        keep_order: bool = False,
     ) -> None:
         object.__setattr__(self, "ref_kind", ref_kind)
         object.__setattr__(self, "columns", tuple(columns))
         object.__setattr__(self, "nonempty", tuple(nonempty))
         object.__setattr__(self, "single", single)
+        object.__setattr__(self, "keep_order", keep_order)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -754,7 +765,7 @@ def resolve_table_arg(
     if numbers is not None:
         if table_id in turn_table_ids:
             raise TableError("번호는 사람이 본 표에만 쓴다")
-        table = pick_numbers(table, numbers)
+        table = pick_numbers(table, numbers, keep_order=needs is not None and needs.keep_order)
     if needs is not None:
         table = _apply_needs(table, needs, partial_row_hints)
     if table.id != table_id:

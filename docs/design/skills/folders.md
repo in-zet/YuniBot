@@ -91,7 +91,7 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 | 테이블 | 열 |
 | --- | --- |
 | `folders_folders` | `id`(PK), `player_id`, `game`, `name`(플레이어+게임 안에서 유일, 대소문자 구분 안 함), `note`, `created_at`, `updated_at` |
-| `folders_charts` | `folder_id`(FK), `song_title`, `difficulty`, `added_at` — PK `(folder_id, song_title, difficulty)` |
+| `folders_charts` | `folder_id`(FK), `song_title`, `chart_type`, `difficulty`, `added_at`, `position`(폴더 안 순서 — 2026-12-16) — PK `(folder_id, song_title, chart_type, difficulty)` |
 
 ## 설정
 
@@ -135,3 +135,12 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 ## 일괄 결과는 짧게 (2026-11-28 사용자 요청)
 
 - 실기: 폴더 일괄 저장 뒤 유니의 한 줄 요약에 "…44개를 담았어: 곡 15개 외 29개" 표시물이 또 붙어 길었다. 실행 결과 표시물은 곡 목록 없이 "'이름' 폴더를 만들고 N개를 담았어."로 줄이고 `optional`로 바꿨다(`data.charts`는 남긴다). 확인 버튼에 붙는 실행 전 목록(`dry_run`)은 그대로다.
+
+## 폴더 안 순서 (2026-12-16 사용자 요청)
+
+- 실기: 랜덤30 폴더의 맨 앞에 다른 폴더의 37·34·14·3번을 순서대로 넣어 달라 했지만 못 했다. 폴더에 순서가 없어 `show_folder`가 곡 이름 가나다순으로만 보였고, 랜덤으로 뽑은 표를 저장해도 뽑은 순서가 버려졌다. 번호로 고르는 표 인자(`"t3:37,34,14,3"`)도 번호를 집합으로 처리해 말한 순서가 아니라 표 순서가 됐다.
+- `folders_charts.position`(마이그레이션 003)을 더했다. 기존 폴더는 그때 보이던 가나다순으로 번호를 채워 모습이 안 바뀐다. `save_table`·`add_to_folder`는 표의 행 순서를 그대로 담고 기본은 맨 뒤다. `show_folder`는 `position` 순이고 표의 번호가 폴더 안 위치다. 채보를 빼면 번호에 빈 곳이 생겨도 순서만 보므로 상관없고, 넣거나 옮길 때 1부터 다시 매긴다.
+- 새 도구·인자: `add_chart`·`add_to_folder`의 `at`(1부터, 맨 앞은 1, 끝을 넘으면 맨 뒤; 이미 든 채보는 건너뛴다), `add_from_folder(name, source, numbers, at)`(다른 폴더의 번호를 말한 순서 그대로), `move_in_folder(name, numbers, to)`(폴더 번호를 말한 순서 그대로 묶어 to번째로), `move_chart(name, chart, to)`(곡 이름으로), `shuffle_folder(name)`(코드가 `random.shuffle`).
+- 표 인자 `TableNeeds(keep_order=True)`: `add_to_folder`·`save_table`은 번호로 고른 표(`"t3:5,2"`)에서 말한 번호 순서를 지킨다(`pick_numbers(keep_order=True)`). 다른 도구는 그대로 표 순서다.
+- 번호를 직접 받는 도구(`move_in_folder`·`add_from_folder`)는 사용자가 말한 번호만 쓰고, 모델이 번호를 짓지 않는다. 폴더 표를 다시 뽑으면 "번호는 사람이 본 표에만 쓴다" 때문에 번호로 못 고르는 문제가 있어(평가 2026-12-16) 표 id 대신 폴더 번호를 받게 했다. 번호는 사용자가 마지막으로 본 폴더 표 기준이라, 그 사이 폴더가 바뀌었으면 어긋날 수 있다(결과 문구에 옮긴 채보 이름을 보인다).
+- 못 하는 것: 상수순 같은 조건으로 폴더 전체를 다시 줄 세우기.

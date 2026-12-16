@@ -198,7 +198,9 @@ async def test_024_to_027_add_chart_type_game_columns_and_rename_cookies_keeping
         )
         await conn.commit()
 
-        real_roots = [("core", real_core_to_027)] + list(skill_dirs.items())
+        # 폴더 순서 칸(folders/003, 2026-12-16)처럼 이 뒤에 생긴 스킬 마이그레이션은 빼고 002까지만 적용한다.
+        skill_to_002 = [(name, copy_before(path, tmp_path / f"{name}_to_002", "003")) for name, path in skill_dirs.items()]
+        real_roots = [("core", real_core_to_027), *skill_to_002]
         applied = await run_migrations(conn, roots=real_roots)
         assert applied == [
             "core/024_records_chart_type.sql",

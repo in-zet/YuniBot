@@ -1,6 +1,7 @@
 # skills/folders/skill.py
 from __future__ import annotations
 
+import random
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -83,13 +84,59 @@ def _label(key: _ChartKey) -> str:
     return f"{title} {chart_type} {difficulty}" if chart_type else f"{title} {difficulty}"
 
 
-async def _folder_chart_keys(ctx: ToolContext, folder_id: int) -> set[_ChartKey]:
+async def _ordered_keys(ctx: ToolContext, folder_id: int) -> list[_ChartKey]:
+    """폴더 안 채보를 보이는 순서(`position`)대로. 번호가 같으면(옛 자료) 곡 이름 순이다."""
     assert ctx.db is not None
     cursor = await ctx.db.execute(
-        "SELECT song_title, chart_type, difficulty FROM folders_charts WHERE folder_id = ?", (folder_id,)
+        "SELECT song_title, chart_type, difficulty FROM folders_charts WHERE folder_id = ? "
+        "ORDER BY position, song_title, chart_type, difficulty",
+        (folder_id,),
     )
     rows: list[aiosqlite.Row] = list(await cursor.fetchall())
-    return {(r["song_title"], r["chart_type"], r["difficulty"]) for r in rows}
+    return [(r["song_title"], r["chart_type"], r["difficulty"]) for r in rows]
+
+
+async def _folder_chart_keys(ctx: ToolContext, folder_id: int) -> set[_ChartKey]:
+    return set(await _ordered_keys(ctx, folder_id))
+
+
+async def _renumber(ctx: ToolContext, folder_id: int, keys: list[_ChartKey]) -> None:
+    """폴더 안 채보의 순서를 `keys` 순서대로 1부터 다시 매긴다(쓰기 트랜잭션 안에서 부른다)."""
+    assert ctx.db is not None
+    for position, (title, chart_type, difficulty) in enumerate(keys, start=1):
+        await ctx.db.execute(
+            "UPDATE folders_charts SET position = ? "
+            "WHERE folder_id = ? AND song_title = ? AND chart_type = ? AND difficulty = ?",
+            (position, folder_id, title, chart_type, difficulty),
+        )
+
+
+async def _insert_charts(ctx: ToolContext, folder_id: int, new: list[_ChartKey], *, at: int | None, now: str) -> int:
+    """새 채보를 `at`번째(1부터, 없거나 끝을 넘으면 맨 뒤)에 넣고 순서를 다시 매긴다. 실제로 들어간 자리를 돌려준다.
+    쓰기 트랜잭션 안에서 부른다."""
+    assert ctx.db is not None
+    current = await _ordered_keys(ctx, folder_id)
+    index = len(current) if at is None else min(max(at, 1) - 1, len(current))
+    for title, chart_type, difficulty in new:
+        await ctx.db.execute(
+            "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at, position) "
+            "VALUES (?, ?, ?, ?, ?, 0)",
+            (folder_id, title, chart_type, difficulty, now),
+        )
+    await _renumber(ctx, folder_id, [*current[:index], *new, *current[index:]])
+    return index + 1
+
+
+def _at_error(at: int | None) -> ToolResult | None:
+    if at is not None and at < 1:
+        return ToolResult(error="넣을 자리는 1번째부터야. 맨 앞은 1이야.")
+    return None
+
+
+def _at_text(position: int, count: int, *, appended: bool) -> str:
+    if appended:
+        return ""
+    return f" {position}번째 자리에 넣었어(뒤 채보는 밀렸어)." if count else ""
 
 
 def _table_chart_keys(table: WorkTable) -> list[_ChartKey]:
@@ -201,14 +248,14 @@ async def list_folders(ctx: ToolContext, game: GameRef | None = None) -> ToolRes
 
 @tool()
 async def show_folder(ctx: ToolContext, name: str, game: GameRef | None = None) -> ToolResult:
-    """폴더의 메모와 안에 든 채보 전체(곡, 난이도, 상수)를 표로 돌려준다."""
+    """폴더의 메모와 안에 든 채보 전체(곡, 난이도, 상수)를 폴더 안 순서대로 표로 돌려준다. 표의 번호가 폴더 안 위치다."""
     assert ctx.db is not None
     folder = await _require_folder(ctx, name)
     if isinstance(folder, ToolResult):
         return folder
     cursor = await ctx.db.execute(
         "SELECT song_title, chart_type, difficulty FROM folders_charts WHERE folder_id = ? "
-        "ORDER BY song_title, chart_type, difficulty",
+        "ORDER BY position, song_title, chart_type, difficulty",
         (folder["id"],),
     )
     rows: list[aiosqlite.Row] = list(await cursor.fetchall())
@@ -252,13 +299,13 @@ async def show_folder(ctx: ToolContext, name: str, game: GameRef | None = None) 
 @tool(mutates=True, confirm="bulk")
 async def save_table(
     ctx: ToolContext,
-    table: Annotated[TableRef, TableNeeds(nonempty=[tc.SONG, tc.DIFFICULTY])],
+    table: Annotated[TableRef, TableNeeds(nonempty=[tc.SONG, tc.DIFFICULTY], keep_order=True)],
     name: str,
     *,
     dry_run: bool = False,
 ) -> ToolResult:
     """작업 표의 채보 행(곡·난이도가 있는 행)으로 새 폴더를 만든다. 같은 이름의 폴더가 이미 있으면 에러다.
-    표의 칸은 저장하지 않고 채보 목록만 담는다. 이미 있는 폴더에 더하는 도구가 아니다.
+    표의 칸은 저장하지 않고 채보 목록만 담는다. 표의 행 순서가 폴더 안 순서가 된다. 이미 있는 폴더에 더하는 도구가 아니다.
     채보가 2개 이상이면 실행기가 개수를 보여주고 확인을 받는다."""
     assert isinstance(table, WorkTable)
     assert ctx.db is not None
@@ -283,11 +330,11 @@ async def save_table(
             (ctx.player_id, ctx.game, name, now, now),
         )
         folder_id = cursor.lastrowid
-        for title, chart_type, difficulty in keys:
+        for position, (title, chart_type, difficulty) in enumerate(keys, start=1):
             await ctx.db.execute(
-                "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (folder_id, title, chart_type, difficulty, now),
+                "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at, position) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (folder_id, title, chart_type, difficulty, now, position),
             )
     # 실행 결과는 곡 목록 없이 짧게, 유니가 한 줄로 전하면 붙이지 않는다(2026-11-28 사용자 요청 — 확인 버튼에서 이미
     # 목록을 봤고, 유니의 요약 뒤에 15곡짜리 목록이 또 붙어 길었다). 폴더 안은 show_folder로 본다.
@@ -302,10 +349,15 @@ async def save_table(
 
 
 @tool(mutates=True)
-async def add_chart(ctx: ToolContext, name: str, chart: ChartRef, game: GameRef | None = None) -> ToolResult:
-    """폴더에 채보 하나를 추가한다. 이미 있으면 아무것도 안 하고 그 사실만 알려준다."""
+async def add_chart(
+    ctx: ToolContext, name: str, chart: ChartRef, at: int | None = None, game: GameRef | None = None
+) -> ToolResult:
+    """폴더에 채보 하나를 추가한다. at(1부터)를 주면 그 자리에 넣고 뒤는 민다(맨 앞은 1). 안 주면 맨 뒤다.
+    이미 있으면 아무것도 안 하고 그 사실만 알려준다(자리를 옮기려면 move_in_folder)."""
     assert isinstance(chart, ResolvedChart)
     assert ctx.db is not None
+    if (bad := _at_error(at)) is not None:
+        return bad
     folder = await _require_folder(ctx, name)
     if isinstance(folder, ToolResult):
         return folder
@@ -318,16 +370,12 @@ async def add_chart(ctx: ToolContext, name: str, chart: ChartRef, game: GameRef 
         )
     now = datetime.now(UTC).isoformat()
     async with write_transaction(ctx.db):
-        await ctx.db.execute(
-            "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (folder["id"], *key, now),
-        )
+        position = await _insert_charts(ctx, folder["id"], [key], at=at, now=now)
         await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
     return ToolResult(
-        data={"name": folder["name"], "added": True},
+        data={"name": folder["name"], "added": True, "position": position},
         display=Display(
-            content=f"'{folder['name']}'에 {_label(key)}를 추가했어."
+            content=f"'{folder['name']}'에 {_label(key)}를 추가했어.{_at_text(position, 1, appended=at is None)}"
         ),
         display_mode="optional",
     )
@@ -369,16 +417,27 @@ async def remove_chart(ctx: ToolContext, name: str, chart: ChartRef, game: GameR
 
 
 _NEEDS_CHARTS = TableNeeds(nonempty=[tc.SONG, tc.DIFFICULTY])
+# 순서가 뜻이 있는 도구는 "t3:37,34,14,3"처럼 번호로 골라도 말한 순서를 지킨다.
+_NEEDS_ORDERED = TableNeeds(nonempty=[tc.SONG, tc.DIFFICULTY], keep_order=True)
 
 
 @tool(mutates=True, confirm="bulk")
 async def add_to_folder(
-    ctx: ToolContext, name: str, table: Annotated[TableRef, _NEEDS_CHARTS], *, dry_run: bool = False
+    ctx: ToolContext,
+    name: str,
+    table: Annotated[TableRef, _NEEDS_ORDERED],
+    at: int | None = None,
+    *,
+    dry_run: bool = False,
 ) -> ToolResult:
     """이미 있는 폴더에 작업 표의 채보 행(곡·난이도가 있는 행)을 일괄 추가한다. 이미 폴더에 있는 채보는 뺀다.
-    새 폴더를 만들 때는 save_table을 쓴다. 대상이 2개 이상이면 실행기가 먼저 개수를 보여주고 확인을 받는다."""
+    표의 행 순서(번호로 골랐으면 말한 번호 순서)대로 들어가고, at(1부터)를 주면 그 자리부터 넣고 뒤는 민다
+    ("맨 앞에"는 1, "5번째에"는 5). 안 주면 맨 뒤다. 새 폴더를 만들 때는 save_table을 쓴다.
+    대상이 2개 이상이면 실행기가 먼저 개수를 보여주고 확인을 받는다."""
     assert isinstance(table, WorkTable)
     assert ctx.db is not None
+    if (bad := _at_error(at)) is not None:
+        return bad
     folder = await _require_folder(ctx, name)
     if isinstance(folder, ToolResult):
         return folder
@@ -399,23 +458,20 @@ async def add_to_folder(
         return ToolResult(
             data={"count": len(targets), "charts": names, "already": already, "notes": notes},
             display=Display(
-                content=f"'{folder['name']}'에 {len(targets)}개를 추가할게: {_display_names(names)}{_notes_text(notes)}"
+                content=f"'{folder['name']}'에 {len(targets)}개를 {'맨 뒤에' if at is None else f'{at}번째부터'} 추가할게: "
+                f"{_display_names(names)}{_notes_text(notes)}"
             ),
             display_mode="required",
         )
 
     now = datetime.now(UTC).isoformat()
     async with write_transaction(ctx.db):
-        for title, chart_type, difficulty in targets:
-            await ctx.db.execute(
-                "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (folder["id"], title, chart_type, difficulty, now),
-            )
+        position = await _insert_charts(ctx, folder["id"], targets, at=at, now=now)
         await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
+    where = _at_text(position, len(targets), appended=at is None)
     return ToolResult(
-        data={"count": len(targets), "charts": names, "already": already, "notes": notes},
-        display=Display(content=f"'{folder['name']}'에 {len(targets)}개를 추가했어.{_notes_text(notes)}"),
+        data={"count": len(targets), "charts": names, "already": already, "notes": notes, "position": position},
+        display=Display(content=f"'{folder['name']}'에 {len(targets)}개를 추가했어.{where}{_notes_text(notes)}"),
         display_mode="optional",
     )
 
@@ -464,6 +520,137 @@ async def remove_from_folder(
     return ToolResult(
         data={"count": len(targets), "charts": names, "missing": missing, "notes": notes},
         display=Display(content=f"'{folder['name']}'에서 {len(targets)}개를 뺐어.{_notes_text(notes)}"),
+        display_mode="optional",
+    )
+
+
+@tool(mutates=True)
+async def add_from_folder(
+    ctx: ToolContext, name: str, source: str, numbers: list[int], at: int | None = None, game: GameRef | None = None
+) -> ToolResult:
+    """다른 폴더(source)에 찍힌 번호(show_folder 표의 번호)의 채보를 말한 번호 순서 그대로 name 폴더에 넣는다.
+    at(1부터)를 주면 그 자리부터 넣고 뒤는 민다("맨 앞에"는 1), 안 주면 맨 뒤다. 이미 name 폴더에 있는 채보는 건너뛴다.
+    번호는 사용자가 말한 것만 쓴다. 번호를 말하지 않고 조건이면 표를 만들어 add_to_folder를 쓴다."""
+    assert ctx.db is not None
+    if (bad := _at_error(at)) is not None:
+        return bad
+    folder = await _require_folder(ctx, name)
+    if isinstance(folder, ToolResult):
+        return folder
+    origin = await _require_folder(ctx, source)
+    if isinstance(origin, ToolResult):
+        return origin
+    source_keys = await _ordered_keys(ctx, origin["id"])
+    picked = list(dict.fromkeys(numbers))
+    if not picked or any(n < 1 or n > len(source_keys) for n in picked):
+        return ToolResult(error=f"'{origin['name']}' 폴더는 {len(source_keys)}개까지 있어. 번호를 확인해 줘.")
+    existing = await _folder_chart_keys(ctx, folder["id"])
+    wanted = [source_keys[n - 1] for n in picked]
+    targets = [key for key in wanted if key not in existing]
+    already = len(wanted) - len(targets)
+    notes = [f"{already}개는 이미 폴더에 있음"] if already else []
+    if not targets:
+        return ToolResult(
+            data={"count": 0, "charts": [], "already": already},
+            display=Display(content=f"그 채보는 전부 '{folder['name']}'에 이미 있어."),
+            display_mode="optional",
+        )
+    now = datetime.now(UTC).isoformat()
+    async with write_transaction(ctx.db):
+        position = await _insert_charts(ctx, folder["id"], targets, at=at, now=now)
+        await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
+    labels = [_label(key) for key in targets]
+    where = _at_text(position, len(targets), appended=at is None)
+    return ToolResult(
+        data={"count": len(targets), "charts": labels, "already": already, "position": position},
+        display=Display(
+            content=f"'{origin['name']}'의 {_display_names(labels)}를 '{folder['name']}'에 넣었어.{where}{_notes_text(notes)}"
+        ),
+        display_mode="optional",
+    )
+
+
+async def _move(
+    ctx: ToolContext, folder: aiosqlite.Row, current: list[_ChartKey], moving: list[_ChartKey], to: int, notes: list[str]
+) -> ToolResult:
+    """`moving`(이미 폴더에 든 채보, 옮길 순서)를 to번째(1부터)에서 시작하게 두고 나머지 순서는 그대로 둔다."""
+    assert ctx.db is not None
+    moving_set = set(moving)
+    rest = [key for key in current if key not in moving_set]
+    index = min(to - 1, len(rest))
+    now = datetime.now(UTC).isoformat()
+    async with write_transaction(ctx.db):
+        await _renumber(ctx, folder["id"], [*rest[:index], *moving, *rest[index:]])
+        await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
+    labels = [_label(key) for key in moving]
+    return ToolResult(
+        data={"name": folder["name"], "count": len(moving), "charts": labels, "position": index + 1, "notes": notes},
+        display=Display(
+            content=f"'{folder['name']}'에서 {_display_names(labels)}를 {index + 1}번째 자리로 옮겼어.{_notes_text(notes)}"
+        ),
+        display_mode="optional",
+    )
+
+
+@tool(mutates=True)
+async def move_in_folder(
+    ctx: ToolContext, name: str, numbers: list[int], to: int, game: GameRef | None = None
+) -> ToolResult:
+    """폴더 안 채보의 자리를 옮긴다. numbers는 폴더 표(show_folder)에 찍힌 번호이고 말한 순서 그대로 묶어
+    to번째(1부터, 맨 앞은 1)에서 시작하게 둔다. 나머지 채보의 순서는 그대로다. 번호는 사용자가 말한 것만 쓰고
+    지어내지 않는다. 곡 이름으로 말했으면 move_chart를 쓴다."""
+    assert ctx.db is not None
+    if to < 1:
+        return ToolResult(error="옮길 자리는 1번째부터야. 맨 앞은 1이야.")
+    folder = await _require_folder(ctx, name)
+    if isinstance(folder, ToolResult):
+        return folder
+    current = await _ordered_keys(ctx, folder["id"])
+    picked = list(dict.fromkeys(numbers))
+    if not picked or any(n < 1 or n > len(current) for n in picked):
+        return ToolResult(error=f"'{folder['name']}' 폴더는 {len(current)}개까지 있어. 번호를 확인해 줘.")
+    return await _move(ctx, folder, current, [current[n - 1] for n in picked], to, [])
+
+
+@tool(mutates=True)
+async def move_chart(ctx: ToolContext, name: str, chart: ChartRef, to: int, game: GameRef | None = None) -> ToolResult:
+    """폴더 안 채보 하나를 곡 이름으로 골라 to번째(1부터, 맨 앞은 1) 자리로 옮긴다. 폴더에 없으면 에러다."""
+    assert isinstance(chart, ResolvedChart)
+    assert ctx.db is not None
+    if to < 1:
+        return ToolResult(error="옮길 자리는 1번째부터야. 맨 앞은 1이야.")
+    folder = await _require_folder(ctx, name)
+    if isinstance(folder, ToolResult):
+        return folder
+    key = (chart.song.title, chart.chart.chart_type, chart.chart.difficulty)
+    current = await _ordered_keys(ctx, folder["id"])
+    if key not in current:
+        return ToolResult(error=f"'{folder['name']}'에 {_label(key)}가 없어.")
+    return await _move(ctx, folder, current, [key], to, [])
+
+
+@tool(mutates=True)
+async def shuffle_folder(ctx: ToolContext, name: str, game: GameRef | None = None) -> ToolResult:
+    """폴더 안 채보의 순서를 무작위로 섞는다(코드가 섞는다 — 모델이 순서를 정하지 않는다). 채보는 늘거나 줄지 않는다."""
+    assert ctx.db is not None
+    folder = await _require_folder(ctx, name)
+    if isinstance(folder, ToolResult):
+        return folder
+    keys = await _ordered_keys(ctx, folder["id"])
+    if len(keys) < 2:
+        return ToolResult(
+            data={"name": folder["name"], "count": len(keys)},
+            display=Display(content=f"'{folder['name']}'에는 섞을 채보가 {len(keys)}개뿐이야."),
+            display_mode="optional",
+        )
+    random.shuffle(keys)
+    now = datetime.now(UTC).isoformat()
+    async with write_transaction(ctx.db):
+        await _renumber(ctx, folder["id"], keys)
+        await ctx.db.execute("UPDATE folders_folders SET updated_at = ? WHERE id = ?", (now, folder["id"]))
+    return ToolResult(
+        data={"name": folder["name"], "count": len(keys)},
+        display=Display(content=f"'{folder['name']}'의 {len(keys)}개 순서를 섞었어."),
         display_mode="optional",
     )
 

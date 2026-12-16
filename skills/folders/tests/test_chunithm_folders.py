@@ -42,6 +42,7 @@ async def db() -> AsyncGenerator[aiosqlite.Connection]:
     conn.row_factory = aiosqlite.Row
     await conn.executescript(_FOLDERS_SQL.read_text())
     await conn.executescript(_FOLDERS_SQL.with_name("002_chart_type.sql").read_text())
+    await conn.executescript(_FOLDERS_SQL.with_name("003_position.sql").read_text())
     try:
         yield conn
     finally:
@@ -424,3 +425,170 @@ async def test_remove_from_folder_nothing_present_changes_nothing(skill: ModuleT
     await skill.create_folder(ctx, "F1")
     result = await skill.remove_from_folder(ctx, "F1", _chart_table(("곡B", "ULT")), dry_run=True)
     assert result.data["count"] == 0
+
+
+# ---------------------------------------------------------------- 폴더 안 순서(2026-12-16)
+
+
+async def _order(skill: ModuleType, ctx: ToolContext, name: str) -> list[str]:
+    shown = await skill.show_folder(ctx, name)
+    assert shown.table is not None
+    return [tc.chart_key(r.ref)[0] for r in shown.table.rows]
+
+
+async def test_save_table_keeps_the_table_order_not_alphabetical(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("다", "MAS"), ("가", "MAS"), ("나", "MAS")), "F1")
+    assert await _order(skill, ctx, "F1") == ["다", "가", "나"]
+
+
+async def test_add_appends_to_the_end_by_default(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("다", "MAS"), ("가", "MAS")), "F1")
+    await skill.add_chart(ctx, "F1", _chart("나"))
+    await skill.add_to_folder(ctx, "F1", _chart_table(("라", "MAS"), ("마", "MAS")))
+    assert await _order(skill, ctx, "F1") == ["다", "가", "나", "라", "마"]
+
+
+async def test_add_to_folder_at_front_and_at_index_push_the_rest_back(
+    skill: ModuleType, db: aiosqlite.Connection
+) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("A", "MAS"), ("B", "MAS"), ("C", "MAS")), "F1")
+
+    front = await skill.add_to_folder(ctx, "F1", _chart_table(("Y", "MAS"), ("X", "MAS")), at=1)
+    assert front.data["position"] == 1
+    assert await _order(skill, ctx, "F1") == ["Y", "X", "A", "B", "C"]
+
+    await skill.add_chart(ctx, "F1", _chart("M"), at=4)
+    assert await _order(skill, ctx, "F1") == ["Y", "X", "A", "M", "B", "C"]
+
+    past_end = await skill.add_chart(ctx, "F1", _chart("Z"), at=99)
+    assert past_end.data["position"] == 7
+    assert (await _order(skill, ctx, "F1"))[-1] == "Z"
+
+
+async def test_add_rejects_position_below_one(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.create_folder(ctx, "F1")
+    assert (await skill.add_chart(ctx, "F1", _chart("A"), at=0)).error is not None
+    assert (await skill.add_to_folder(ctx, "F1", _chart_table(("A", "MAS")), at=0)).error is not None
+
+
+async def test_move_in_folder_moves_the_numbered_block_in_the_given_order(
+    skill: ModuleType, db: aiosqlite.Connection
+) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(*[(t, "MAS") for t in "ABCDEF"]), "F1")
+
+    result = await skill.move_in_folder(ctx, "F1", [5, 3], 1)
+    assert result.error is None and result.data["count"] == 2
+    assert await _order(skill, ctx, "F1") == ["E", "C", "A", "B", "D", "F"]
+
+    await skill.move_in_folder(ctx, "F1", [3], 99)  # 지금 3번은 A
+    assert await _order(skill, ctx, "F1") == ["E", "C", "B", "D", "F", "A"]
+
+
+async def test_move_in_folder_rejects_bad_numbers_and_position(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("A", "MAS"), ("B", "MAS")), "F1")
+    assert (await skill.move_in_folder(ctx, "F1", [3], 1)).error is not None
+    assert (await skill.move_in_folder(ctx, "F1", [0], 1)).error is not None
+    assert (await skill.move_in_folder(ctx, "F1", [], 1)).error is not None
+    assert (await skill.move_in_folder(ctx, "F1", [1], 0)).error is not None
+    assert (await skill.move_in_folder(ctx, "없음", [1], 1)).error is not None
+    assert await _order(skill, ctx, "F1") == ["A", "B"]
+
+
+async def test_move_chart_by_name(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("A", "MAS"), ("B", "MAS"), ("C", "MAS")), "F1")
+
+    moved = await skill.move_chart(ctx, "F1", _chart("C"), 1)
+    assert moved.error is None
+    assert await _order(skill, ctx, "F1") == ["C", "A", "B"]
+    assert (await skill.move_chart(ctx, "F1", _chart("Q"), 1)).error is not None
+    assert (await skill.move_chart(ctx, "F1", _chart("A"), 0)).error is not None
+
+
+async def test_add_from_folder_copies_numbered_charts_in_the_given_order(
+    skill: ModuleType, db: aiosqlite.Connection
+) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(*[(t, "MAS") for t in "ABCDEF"]), "원본")
+    await skill.save_table(ctx, _chart_table(("X", "MAS"), ("Y", "MAS")), "대상")
+
+    result = await skill.add_from_folder(ctx, "대상", "원본", [6, 2, 5, 1], at=1)
+
+    assert result.error is None and result.data["count"] == 4 and result.data["position"] == 1
+    assert await _order(skill, ctx, "대상") == ["F", "B", "E", "A", "X", "Y"]
+    assert await _order(skill, ctx, "원본") == list("ABCDEF")  # 원본은 그대로다
+
+
+async def test_add_from_folder_skips_existing_and_validates(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("A", "MAS"), ("B", "MAS"), ("C", "MAS")), "원본")
+    await skill.save_table(ctx, _chart_table(("B", "MAS")), "대상")
+
+    result = await skill.add_from_folder(ctx, "대상", "원본", [1, 2, 3])
+    assert result.data["count"] == 2 and result.data["already"] == 1
+    assert await _order(skill, ctx, "대상") == ["B", "A", "C"]
+    again = await skill.add_from_folder(ctx, "대상", "원본", [1])
+    assert again.data["count"] == 0
+
+    assert (await skill.add_from_folder(ctx, "대상", "원본", [9])).error is not None
+    assert (await skill.add_from_folder(ctx, "대상", "원본", [])).error is not None
+    assert (await skill.add_from_folder(ctx, "대상", "원본", [1], at=0)).error is not None
+    assert (await skill.add_from_folder(ctx, "대상", "없음", [1])).error is not None
+    assert (await skill.add_from_folder(ctx, "없음", "원본", [1])).error is not None
+
+
+async def test_shuffle_folder_keeps_the_same_charts(skill: ModuleType, db: aiosqlite.Connection) -> None:
+    ctx = _ctx(db=db)
+    titles = [f"곡{i:02d}" for i in range(30)]
+    await skill.save_table(ctx, _chart_table(*[(t, "MAS") for t in titles]), "F1")
+
+    result = await skill.shuffle_folder(ctx, "F1")
+    after = await _order(skill, ctx, "F1")
+    assert result.data["count"] == 30
+    assert sorted(after) == titles
+    assert after != titles  # 30개가 그대로일 확률은 사실상 0
+
+
+async def test_shuffle_tiny_folder_is_noop_and_missing_folder_errors(
+    skill: ModuleType, db: aiosqlite.Connection
+) -> None:
+    ctx = _ctx(db=db)
+    await skill.create_folder(ctx, "F1")
+    assert (await skill.shuffle_folder(ctx, "F1")).error is None
+    assert (await skill.shuffle_folder(ctx, "없음")).error is not None
+
+
+async def test_removing_leaves_order_of_the_rest_and_next_add_still_goes_last(
+    skill: ModuleType, db: aiosqlite.Connection
+) -> None:
+    ctx = _ctx(db=db)
+    await skill.save_table(ctx, _chart_table(("C", "MAS"), ("A", "MAS"), ("B", "MAS")), "F1")
+    await skill.remove_chart(ctx, "F1", _chart("A"))
+    await skill.add_chart(ctx, "F1", _chart("Z"))
+    assert await _order(skill, ctx, "F1") == ["C", "B", "Z"]
+
+
+async def test_migration_003_keeps_the_old_alphabetical_order() -> None:
+    conn = await aiosqlite.connect(":memory:")
+    conn.row_factory = aiosqlite.Row
+    try:
+        migrations = _FOLDERS_SQL.parent
+        await conn.executescript(_FOLDERS_SQL.read_text())
+        await conn.executescript((migrations / "002_chart_type.sql").read_text())
+        await conn.execute("INSERT INTO folders_folders (player_id, game, name, created_at, updated_at) VALUES ('p','chunithm','F','t','t')")
+        for title in ("다", "가", "나"):
+            await conn.execute(
+                "INSERT INTO folders_charts (folder_id, song_title, chart_type, difficulty, added_at) VALUES (1, ?, '', 'MAS', 't')",
+                (title,),
+            )
+        await conn.executescript((migrations / "003_position.sql").read_text())
+        cursor = await conn.execute("SELECT song_title FROM folders_charts ORDER BY position")
+        assert [r["song_title"] for r in await cursor.fetchall()] == ["가", "나", "다"]
+    finally:
+        await conn.close()

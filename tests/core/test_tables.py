@@ -1301,3 +1301,19 @@ def test_concat_refuses_tables_with_different_columns_or_owners() -> None:
         concat_tables(table, dataclasses.replace(table, subject="p2"), ["a", "b"])
     with pytest.raises(TableError, match="묶음 이름"):
         concat_tables(table, table, ["a", " "])
+
+
+def test_pick_numbers_keep_order_follows_the_listed_order_and_drops_duplicates() -> None:
+    builder = TableBuilder(subject="p1", unit="행")
+    builder.column("name", "이름", bare=True)
+    for name in ("a", "b", "c", "d"):
+        builder.row(RowRef("x", name), {"name": cell(name)})
+    table = builder.build()
+
+    plain = pick_numbers(table, [3, 1])
+    ordered = pick_numbers(table, [3, 1, 3], keep_order=True)
+
+    assert [r.ref.key for r in plain.rows] == ["a", "c"]
+    assert [r.ref.key for r in ordered.rows] == ["c", "a"]
+    with pytest.raises(TableError):
+        pick_numbers(table, [5], keep_order=True)
