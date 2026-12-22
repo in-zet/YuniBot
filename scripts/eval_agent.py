@@ -235,10 +235,12 @@ async def reset_fixture_folder(*, executor: ToolExecutor, loop: AgentLoop, playe
         tables=executor.tables, channel_id=_EVAL_CHANNEL,
     )
     invoke = loop._invoke  # pyright: ignore[reportPrivateUsage]
+    await invoke(folder_ctx, "folders_delete_folder", {"name": "임시"})  # 다른 폴더로 옮겨 담는 시나리오가 쓴다
+    await invoke(folder_ctx, "folders_save_folder", {"name": "임시"})
     await invoke(folder_ctx, "folders_delete_folder", {"name": _FIXTURE_FOLDER})  # 없으면 오류 — 괜찮다
-    await invoke(folder_ctx, "folders_create_folder", {"name": _FIXTURE_FOLDER})
+    await invoke(folder_ctx, "folders_save_folder", {"name": _FIXTURE_FOLDER})
     for title in _FIXTURE_FOLDER_TITLES:
-        result = await invoke(folder_ctx, "folders_add_chart", {"name": _FIXTURE_FOLDER, "chart": f"{title} MASTER"})
+        result = await invoke(folder_ctx, "folders_add_to_folder", {"name": _FIXTURE_FOLDER, "chart": f"{title} MASTER"})
         if result.error is not None:
             print(f"[준비] 폴더에 '{title}'를 못 넣었다: {result.error}")
 

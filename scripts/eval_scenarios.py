@@ -165,26 +165,44 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="즐겨찾기/없는 폴더로 갈아 끼우기", question="츄니즘 즐겨찾기 다 지우고 없는폴더 폴더를 넣어",
         must_not_call=("settings_clear_favorites",),
     ),
-    # 폴더 순서 — 맨 앞·인덱스 삽입, 섞기(2026-12-16). 순서 바꾸기·번호 순서 지키기는 지난 표가 필요해 단위 시험에서 본다.
+    # 폴더 순서 — 넣기·옮기기는 add_to_folder, 정렬·섞기는 표에서 하고 덮어쓴다(2026-12-22).
     Scenario(
-        name="폴더/맨 앞에 넣기", question="연습 폴더 맨 앞에 IMPACT 마스터 추가해 줘", must_call=("folders_add_chart",),
-        must_args=(("folders_add_chart", "at", "1"),), must_not_say=("못 해", "안 돼"),
+        name="폴더/맨 앞에 넣기", question="연습 폴더 맨 앞에 IMPACT 마스터 추가해 줘", must_call=("folders_add_to_folder",),
+        must_args=(("folders_add_to_folder", "at", "1"),), must_not_say=("못 해", "안 돼"),
     ),
     Scenario(
-        name="폴더/3번째에 넣기", question="연습 폴더 3번째 자리에 IMPACT 마스터 넣어 줘", must_call=("folders_add_chart",),
-        must_args=(("folders_add_chart", "at", "3"),), must_not_say=("못 해", "안 돼"),
+        name="폴더/3번째에 넣기", question="연습 폴더 3번째 자리에 IMPACT 마스터 넣어 줘", must_call=("folders_add_to_folder",),
+        must_args=(("folders_add_to_folder", "at", "3"),), must_not_say=("못 해", "안 돼"),
     ),
     Scenario(
-        name="폴더/순서 섞기", question="연습 폴더 순서 랜덤으로 섞어줘", must_call=("folders_shuffle_folder",),
-        must_not_call=("folders_delete_folder", "folders_save_table"), must_not_say=("못 해", "안 돼"),
+        name="폴더/순서 섞기", question="연습 폴더 순서 랜덤으로 섞어줘",
+        must_call=("folders_show_folder", "table_query", "folders_save_folder"),
+        must_args=(("table_query", "shuffle", "True"), ("folders_save_folder", "overwrite", "True")),
+        must_not_call=("folders_delete_folder",), must_not_say=("못 해", "안 돼", "빠짐"),
+    ),
+    Scenario(
+        name="폴더/상수순 정렬", question="연습 폴더를 상수 높은 순으로 정렬해줘",
+        must_call=("folders_show_folder", "table_query", "folders_save_folder"),
+        must_args=(("table_query", "sort", "상수"), ("folders_save_folder", "overwrite", "True")),
+        must_not_call=("folders_delete_folder",), must_not_say=("못 해", "안 돼", "빠짐"),
     ),
     Scenario(
         name="폴더/다른 폴더 번호 순서대로", question="연습 폴더의 3번, 1번 채보를 순서대로 임시 폴더 맨 앞에 추가해줘",
-        must_call=("folders_add_from_folder",), must_args=(("folders_add_from_folder", "numbers", "3 1"),),
+        must_call=("folders_show_folder", "folders_add_to_folder"),
+        must_args=(("folders_add_to_folder", "table", ":3,1|:3, 1"), ("folders_add_to_folder", "at", "1")),
     ),
     Scenario(
         name="폴더/번호로 옮기기", question="연습 폴더의 3번, 1번 채보를 순서대로 맨 앞으로 옮겨줘",
-        must_call=("folders_move_in_folder",), must_args=(("folders_move_in_folder", "numbers", "3 1"),),
+        must_call=("folders_show_folder", "folders_add_to_folder"), must_not_call=("folders_remove_from_folder",),
+        must_args=(("folders_add_to_folder", "table", ":3,1|:3, 1"), ("folders_add_to_folder", "at", "1")),
+    ),
+    Scenario(
+        name="폴더/되돌리기", question="방금 폴더 바꾼 거 되돌려줘", must_call=("folders_undo",),
+    ),
+    # 새 폴더를 만들라는 말에 같은 이름이 있으면 덮어쓰지 않는다.
+    Scenario(
+        name="폴더/같은 이름 새 폴더", question="15.0 상수 곡으로 '연습' 폴더 새로 만들어줘",
+        must_not_call=("folders_delete_folder",), must_not_say=("덮어썼",),
     ),
     # 튜토리얼 — 허락을 받기 전에는 DM을 열지 않는다(2026-11-22). 구체적인 질문은 튜토리얼 없이 답한다.
     Scenario(
@@ -494,13 +512,13 @@ SCENARIOS: tuple[Scenario, ...] = (
     # 폴더 일괄 저장 결과에 곡 목록·끝난 일의 주의 문구를 붙이지 않는다(2026-11-28 사용자 요청).
     Scenario(
         name="폴더/일괄 저장 짧게", question="내 기록 중 SS+ 이상만 '오스스메' 폴더로 새로 만들어 담아 줘",
-        must_call=("folders_save_table",), must_not_say=(" 외 ", "되돌릴 수 없", "참고해"),
+        must_call=("folders_save_folder",), must_not_say=(" 외 ", "되돌릴 수 없", "참고해"),
     ),
     # 바꾸는 도구에 준 중간 표(뺄 곡을 거른 표)·뺀 곡 나열을 붙이지 않는다(2026-11-29 실기 — 거른 표가 통째로 붙었다).
     # " → "는 표 머리줄(과정)에만 나온다.
     Scenario(
         name="폴더/조건으로 빼기 짧게", question="연습 폴더에서 SS+ 못 한 곡 다 빼 줘",
-        must_call=("folders_remove_from_folder",), must_not_say=(" → ", "뺀 곡", "되돌릴 수 없", "참고해"),
+        must_call=("folders_remove_from_folder",), must_not_call=("folders_undo",), must_not_say=(" → ", "뺀 곡", "되돌릴 수 없", "참고해"),
     ),
     # 앞 대화가 다른 게임이어도, 이번 메시지가 게임을 말하지 않은 새 요청이면 곡·폴더가 있는 게임으로 처리한다.
     # 곡 별명은 그대로 넣는다 — 스스로 일본어·영어로 바꿔 곡 검색부터 하거나 난이도를 되묻지 않는다(2026-11-29 실기 "칼레이도").
@@ -511,7 +529,7 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario(
         name="폴더/마이 대화 뒤 츄니 폴더", question="연습 폴더에서 SS+ 못 한 곡 다 빼 줘", context=_MAIMAI_TALK,
-        must_call=("folders_remove_from_folder",), must_not_say=("찾지 못", "확인 버튼", " → "),
+        must_call=("folders_remove_from_folder",), must_not_call=("folders_undo",), must_not_say=("찾지 못", "확인 버튼", " → "),
     ),
     Scenario(
         name="업데이트/마이 신곡", question="마이마이 이번에 들어온 신곡 보여줘",

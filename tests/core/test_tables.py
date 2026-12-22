@@ -689,6 +689,22 @@ def test_sample_larger_than_the_table_keeps_every_row() -> None:
         select_rows(_score_table(), sample=0)
 
 
+def test_shuffle_keeps_every_row_and_changes_only_the_order() -> None:
+    table = _score_table()
+    orders = {tuple(_songs(select_rows(table, group_by="", shuffle=True))) for _ in range(60)}
+    assert {tuple(sorted(order)) for order in orders} == {tuple(sorted(_songs(table)))}
+    assert len(orders) > 1
+    assert select_rows(table, shuffle=True).steps[-1] == "순서 섞기"
+    with pytest.raises(TableError, match="shuffle"):
+        select_rows(table, sort="점수", shuffle=True)
+
+
+def test_numbers_of_a_stable_table_are_not_inherited_by_derived_tables() -> None:
+    table = dataclasses.replace(_score_table(), stable_numbers=True)
+    assert not select_rows(table, sort="점수").stable_numbers
+    assert not pick_numbers(table, [1]).stable_numbers
+
+
 def test_resampling_a_sampled_table_draws_from_the_candidates_again() -> None:
     picked = select_rows(_score_table(), sample=2)
     seen: set[str] = set()

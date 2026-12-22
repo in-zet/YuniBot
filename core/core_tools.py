@@ -8,6 +8,7 @@ from core.resolvers import ResolutionError, ResolverRegistry
 from core.skill_loading import SkillLoadState
 from core.tables import (
     TEXT_OPS,
+    Column,
     Condition,
     TableError,
     WhereClause,
@@ -102,6 +103,23 @@ def _comparable(value_type: str, resolved: Any) -> Any:
 _NUMBER_WITH_UNIT = re.compile(r"([-+]?\d[\d,]*(?:\.\d+)?|[-+]?\.\d+)\s*[^\d\s.,~\-+]*")
 
 
+async def _rank_as_score(
+    ctx: ToolContext, table: WorkTable, column: Column, clause: WhereClause, resolvers: ResolverRegistry
+) -> Condition | None:
+    """랭크 칸의 크기 비교에 점수가 왔으면("랭크 < 1005000") 같은 표의 점수 칸 조건으로 바꾼다. 점수 칸이 하나가 아니거나
+    점수로도 못 읽으면 None."""
+    scores = [c for c in table.columns if c.value_type == "ScoreRef"]
+    if column.value_type != "RankRef" or clause["op"] in ("==", "!=") or len(scores) != 1:
+        return None
+    if not resolvers.is_registered(ScoreRef):
+        return None
+    try:
+        score = await resolvers.get(ScoreRef).resolve(clause["value"], ctx)
+    except ResolutionError:
+        return None
+    return Condition(column=scores[0].label, op=clause["op"], value=_comparable("ScoreRef", score), text=clause["value"])
+
+
 async def _parse_where(ctx: ToolContext, table: WorkTable, where: list[WhereClause] | None) -> list[Condition]:
     conditions: list[Condition] = []
     resolvers = ctx.services.get("_ref_resolvers")
@@ -123,7 +141,11 @@ async def _parse_where(ctx: ToolContext, table: WorkTable, where: list[WhereClau
             try:
                 resolved = await resolvers.get(_VALUE_REF_TYPES[column.value_type]).resolve(text, ctx)
             except ResolutionError:
-                raise TableError(f"'{column.label}' 칸 값 '{text}'을(를) 해석하지 못했다") from None
+                by_score = await _rank_as_score(ctx, table, column, clause, resolvers)
+                if by_score is None:
+                    raise TableError(f"'{column.label}' 칸 값 '{text}'을(를) 해석하지 못했다") from None
+                conditions.append(by_score)
+                continue
             value = _comparable(column.value_type, resolved)
         elif column.order and clause["op"] not in TEXT_OPS:
             value = canonical_order_value(column, text)
@@ -133,7 +155,9 @@ async def _parse_where(ctx: ToolContext, table: WorkTable, where: list[WhereClau
 
 def _guard_numbers(ctx: ToolContext, table: WorkTable, *numbers: list[int] | None) -> None:
     turn_ids = ctx.services.get("_turn_table_ids")
-    if any(n is not None for n in numbers) and isinstance(turn_ids, list) and table.id in turn_ids:
+    if table.stable_numbers or all(n is None for n in numbers):
+        return
+    if isinstance(turn_ids, list) and table.id in turn_ids:
         raise TableError("번호는 사람이 본 표에만 쓴다")
 
 
@@ -152,6 +176,7 @@ async def table_query(
     columns: list[str] | None = None,
     distinct_by: str | None = None,
     sample: int | None = None,
+    shuffle: bool = False,
     exclude_table: TableRef | None = None,
     only_table: TableRef | None = None,
 ) -> ToolResult:
@@ -173,6 +198,7 @@ async def table_query(
     고르지 말고 반드시 sample로 한다. 다른 조건을 다 건 뒤 남은 행에서 중복 없이 뽑고, 같이 준 sort 순서로 보인다.
     "다시 뽑아"·"다시"는 직전에 뽑은 표에 같은 개수로 sample을 다시 준다 — 코드가 뽑기 전 후보 전체에서 새로 뽑는다.
     검색 도구를 다시 부를 필요가 없다.
+    shuffle=true는 행을 빼지 않고 순서만 무작위로 섞는다("순서 섞어줘"). 몇 개만 뽑는 것은 sample이다. sort와 같이 쓰지 않는다.
     exclude_table은 다른 표 id이고 그 표에 있는 행을 뺀다. only_table은 반대로 그 표에도 있는 행만 남긴다. 폴더·베스트
     같은 목록을 빼거나 겹치는 것을 찾을 때 그 목록의 표를 만들어 id를 준다("랜덤1 폴더에 있는 건 빼고 50개" →
     `show_folder`의 표를 exclude_table에, sample=50). 번호나 곡 이름을 하나씩 대지 않는다. 채보 표끼리는 채보(곡+난이도)로
@@ -186,7 +212,7 @@ async def table_query(
         result = select_rows(
             table, rows=rows, exclude_rows=exclude_rows, where=conditions, sort=sort, descending=descending,
             limit=limit, group_by=group_by, group_step=group_step, columns=columns,
-            distinct_by=distinct_by, sample=sample, exclude_table=exclude_table, only_table=only_table,
+            distinct_by=distinct_by, sample=sample, shuffle=shuffle, exclude_table=exclude_table, only_table=only_table,
         )
     except TableError as exc:
         return ToolResult(error=str(exc))

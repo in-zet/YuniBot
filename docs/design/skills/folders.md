@@ -10,7 +10,7 @@ Oct 20, 2026 · @astrove
 
 ```yaml
 name: folders
-description: 채보(곡+난이도)를 모아 이름 붙인 폴더를 만들고, 채보를 하나씩 또는 조건(상수 범위·레벨·수록 버전)으로 일괄 추가/삭제하며, 폴더에 메모를 남긴다.
+description: 채보(곡+난이도)를 모아 이름 붙인 폴더를 만들고, 채보를 원하는 자리에 넣고 빼고 옮기며, 폴더를 표로 뽑아 정렬하거나 섞어 덮어쓰고, 메모를 남기고, 마지막 변경을 되돌린다.
 examples:
   - 15.0 상수 곡 모아서 폴더 만들어줘
   - 내 폴더 목록 보여줘
@@ -50,33 +50,32 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 
 ## 이름 짓기
 
-- 폴더 이름을 말로 받지 않았을 때(`create_folder`의 `name`은 함수 인자로는 필수지만, 유니가
+- 폴더 이름을 말로 받지 않았을 때(`save_folder`의 `name`은 함수 인자로는 필수지만, 유니가
   대화에서 못 받았으면 직접 지어서 채운다), 뒤따르는 생성 의도(상수 범위·레벨·수록 버전 등)로
   뜻이 통하는 이름을 짓는다 — 숫자나 조건값은 유니가 그 턴에 실제로 쓴 조건 그대로 옮긴다(코드가
   계산한 상수·레벨이 아니라 플레이어가 말한 조건 문구를 이름에 반영하는 것이라 하드 제약의
   "숫자는 코드가 계산" 규칙과 충돌하지 않는다 — 이름은 숫자 계산이 아니라 사용자가 준 문맥을
   문자열로 옮기는 것이다). 맥락이 전혀 없으면 이름을 물어본다.
-- `rename_folder`로 언제든 이름을 바꿀 수 있다.
+- `edit_folder`로 언제든 이름을 바꿀 수 있다.
 
 ## 도구
 
 슬래시 명령은 2026-11-06에 꼭 필요한 것만 남기고 지웠다(`00-core.md` "두 갈래 길").
 
+원칙(2026-12-22 사용자 결정): **폴더 도구는 저장·넣기·빼기 같은 기본 조작만 하고, 고르기·거르기·정렬·섞기·뽑기는 표에서만 한다.** 폴더에 새 기능이 필요해 보이면 먼저 표로 되는지 본다.
+
 | 함수 | 하는 일 | 인자 | display | confirm |
 | --- | --- | --- | --- | --- |
-| `create_folder` | 빈 폴더 생성 | `name: str` | optional | never |
-| `delete_folder` | 폴더+메모+채보 통째로 삭제 | `name: str` | optional | always |
-| `rename_folder` | 폴더 이름 변경 | `name, new_name: str` | optional | never |
-| `list_folders` | 내 폴더 목록(이름·채보 수·메모 유무) (표 반환) | 없음 | 표 | never |
-| `show_folder` | 폴더 안의 채보 전체 (표 반환) | `name: str` | 표 | never |
-| `add_chart` | 채보 한 개 추가 | `name: str, chart: ChartRef` | optional | never |
-| `remove_chart` | 채보 한 개 삭제 | `name: str, chart: ChartRef` | optional | never |
-| `add_to_folder` | 이미 있는 폴더에 작업 표의 채보 행을 일괄 추가(이미 든 것은 뺌) | `name: str, table: TableRef` | optional | bulk |
-| `remove_from_folder` | 폴더에서 작업 표의 채보 행 중 든 것만 일괄 삭제 | `name: str, table: TableRef` | optional | bulk |
-| `save_table` | 작업 표의 채보 행(곡·난이도가 찬 행)으로 **새 폴더** 만들기. 같은 이름이 있으면 에러, 칸은 저장하지 않음 | `table: TableRef`, `name: str` | optional | bulk |
-| `set_note` | 폴더 메모 설정/덧붙이기/지우기(빈 문자열) | `name: str, text: str, append=False` | optional | never |
+| `list_folders` | 내 폴더 목록(이름·채보 수·메모 유무) | 없음 | 표 | never |
+| `show_folder` | 폴더를 순서대로 표로 뽑기. 표의 번호 = 폴더 안 자리 | `name` | 표 | never |
+| `save_folder` | 표로 새 폴더 만들기(표가 없으면 빈 폴더). `overwrite`면 있는 폴더의 채보를 표로 통째로 바꾸기 | `name, table?, overwrite=False` | optional(덮어써서 채보가 드나들면 required) | bulk |
+| `add_to_folder` | 채보 하나나 표를 원하는 자리에 넣기. 자리를 말했으면 이미 든 채보는 그 자리로 옮기기 | `name, table?, chart?, at?` | optional | bulk |
+| `remove_from_folder` | 채보 하나나 표에 있는 것 빼기 | `name, table?, chart?` | optional | bulk |
+| `edit_folder` | 이름·메모 바꾸기(메모 이어 붙이기, 빈 문자열로 지우기) | `name, new_name?, note?, append_note=False` | optional | never |
+| `delete_folder` | 폴더+메모+채보 통째로 지우기 | `name` | optional | always |
+| `undo` | 마지막 변경 하나 되돌리기 | `game?` | optional | never |
 
-`show_folder`의 표: 가리키는 것 `chunithm.chart`, 칸 곡·난이도·상수, 표 요약 `폴더`·`메모`(있을 때), `subject`는 본인. 채보가 없는 폴더는 표 없이 안내 문구만 낸다. `save_table`은 `mutates=True`라 "동기화 전 값" 표를 받지 않고(실행기가 막는다), `TableRef`를 받으니 슬래시가 없다. 이미 있는 폴더에 표를 더하는 도구는 Part 6(데이터 바꾸기)에서 한다.
+`show_folder`의 표: 가리키는 것 `chunithm.chart`, 칸 곡·난이도·상수, 표 요약 `폴더`·`메모`(있을 때), `subject`는 본인. 채보가 없는 폴더는 표 없이 안내 문구만 낸다. 표를 받아 바꾸는 도구는 `mutates=True`라 "동기화 전 값" 표를 받지 않는다(실행기가 막는다).
 
 모든 도구가 `cost="light"`(네트워크 호출 없음), `mutates=True`는 생성·삭제·이름변경·채보
 추가/삭제·조건 일괄·메모(조회 넷을 뺀 전부)에 — 전부 `ctx.player_id` 본인 폴더만 건드린다
@@ -93,6 +92,8 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 | `folders_folders` | `id`(PK), `player_id`, `game`, `name`(플레이어+게임 안에서 유일, 대소문자 구분 안 함), `note`, `created_at`, `updated_at` |
 | `folders_charts` | `folder_id`(FK), `song_title`, `chart_type`, `difficulty`, `added_at`, `position`(폴더 안 순서 — 2026-12-16) — PK `(folder_id, song_title, chart_type, difficulty)` |
 
+`folders_undo`: `player_id`, `game`(둘이 PK), `folder_id`(지운 폴더도 가리키므로 외래 키 아님), `action`, `before`(바꾸기 전 모습 JSON, 없던 폴더면 NULL), `changed_at`.
+
 ## 설정
 
 없음.
@@ -100,9 +101,9 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 ## 유니 지침 (SKILL.md 본문 초안)
 
 - 이름을 안 말했으면 뒤따르는 조건으로 뜻이 통하는 이름을 짓는다. 조건도 없으면 물어본다.
-- 조건으로 폴더를 만들어 달라 하면 곡 검색 도구로 표를 만들고 `save_table`로 저장한다.
+- 조건으로 폴더를 만들어 달라 하면 곡 검색 도구로 표를 만들고 `save_folder`로 저장한다.
 - 목록/보기는 표가 자동으로 붙으니 다시 나열하지 않는다.
-- 방금 찾은 곡 표나 베스트 표를 "폴더로 저장해 줘"라고 하면 `save_table`에 그 표 id와 폴더 이름을 준다(곡·난이도 없는 행은 알아서 빠지고, 빠진 수는 확인 때 보인다). 이름을 안 말했으면 표의 조건으로 뜻이 통하는 이름을 짓는다. 이미 있는 폴더에 더하는 건 아직 못 한다.
+- 방금 찾은 곡 표나 베스트 표를 "폴더로 저장해 줘"라고 하면 `save_folder`에 그 표 id와 폴더 이름을 준다(곡·난이도 없는 행은 알아서 빠지고, 빠진 수는 확인 때 보인다). 이름을 안 말했으면 표의 조건으로 뜻이 통하는 이름을 짓는다.
 
 ## 테스트
 
@@ -110,10 +111,10 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
   힌트로 보여주는지.
 - `add_to_folder`/`remove_from_folder`가 이미 있는/없는 채보를 걸러 멱등인지, 같은 채보가 표에 두 번 있어도
   한 번만 세는지, `dry_run`이 실제로 바꾸지 않고 바뀔 개수만 `count`로 주는지.
-- `add_chart`/`remove_chart`의 중복 추가·없는 채보 삭제가 조용히 끝나는지.
-- `set_note`의 덮어쓰기·append·빈 문자열로 지우기.
-- `rename_folder`가 다른 폴더 이름과 겹치면 거절하는지(자기 자신으로의 "변경"은 허용).
-- `show_folder`가 표(칸·가리키는 것·요약)를 내는지, `save_table`이 표의 채보 행으로 새 폴더를 만드는지(중복 채보 한 번만), 같은 이름이면 거절하는지, 곡 없는 행·곡 단위 행을 실행기가 빼고 확인 때 보여 주는지, 옛 값 표를 거절하는지.
+- 채보 하나의 중복 추가·없는 채보 삭제가 조용히 끝나는지.
+- `edit_folder` 메모의 덮어쓰기·append·빈 문자열로 지우기.
+- `edit_folder`의 새 이름이 다른 폴더 이름과 겹치면 거절하는지(자기 자신으로의 "변경"은 허용).
+- `show_folder`가 표(칸·가리키는 것·요약)를 내는지, `save_folder`가 표의 채보 행으로 새 폴더를 만드는지(중복 채보 한 번만), 같은 이름이면 거절하는지, 곡 없는 행·곡 단위 행을 실행기가 빼고 확인 때 보여 주는지, 옛 값 표를 거절하는지.
 
 ## 미확인 사항
 
@@ -138,9 +139,20 @@ goals와 이 스킬이 그대로 공유한다(새로 안 만든다).
 
 ## 폴더 안 순서 (2026-12-16 사용자 요청)
 
+> 아래의 전용 도구(`add_from_folder`·`move_in_folder`·`move_chart`·`shuffle_folder`)는 2026-12-22에 없앴다. 다음 절을 본다.
+
 - 실기: 랜덤30 폴더의 맨 앞에 다른 폴더의 37·34·14·3번을 순서대로 넣어 달라 했지만 못 했다. 폴더에 순서가 없어 `show_folder`가 곡 이름 가나다순으로만 보였고, 랜덤으로 뽑은 표를 저장해도 뽑은 순서가 버려졌다. 번호로 고르는 표 인자(`"t3:37,34,14,3"`)도 번호를 집합으로 처리해 말한 순서가 아니라 표 순서가 됐다.
 - `folders_charts.position`(마이그레이션 003)을 더했다. 기존 폴더는 그때 보이던 가나다순으로 번호를 채워 모습이 안 바뀐다. `save_table`·`add_to_folder`는 표의 행 순서를 그대로 담고 기본은 맨 뒤다. `show_folder`는 `position` 순이고 표의 번호가 폴더 안 위치다. 채보를 빼면 번호에 빈 곳이 생겨도 순서만 보므로 상관없고, 넣거나 옮길 때 1부터 다시 매긴다.
 - 새 도구·인자: `add_chart`·`add_to_folder`의 `at`(1부터, 맨 앞은 1, 끝을 넘으면 맨 뒤; 이미 든 채보는 건너뛴다), `add_from_folder(name, source, numbers, at)`(다른 폴더의 번호를 말한 순서 그대로), `move_in_folder(name, numbers, to)`(폴더 번호를 말한 순서 그대로 묶어 to번째로), `move_chart(name, chart, to)`(곡 이름으로), `shuffle_folder(name)`(코드가 `random.shuffle`).
 - 표 인자 `TableNeeds(keep_order=True)`: `add_to_folder`·`save_table`은 번호로 고른 표(`"t3:5,2"`)에서 말한 번호 순서를 지킨다(`pick_numbers(keep_order=True)`). 다른 도구는 그대로 표 순서다.
 - 번호를 직접 받는 도구(`move_in_folder`·`add_from_folder`)는 사용자가 말한 번호만 쓰고, 모델이 번호를 짓지 않는다. 폴더 표를 다시 뽑으면 "번호는 사람이 본 표에만 쓴다" 때문에 번호로 못 고르는 문제가 있어(평가 2026-12-16) 표 id 대신 폴더 번호를 받게 했다. 번호는 사용자가 마지막으로 본 폴더 표 기준이라, 그 사이 폴더가 바뀌었으면 어긋날 수 있다(결과 문구에 옮긴 채보 이름을 보인다).
 - 못 하는 것: 상수순 같은 조건으로 폴더 전체를 다시 줄 세우기.
+
+## 표로 일원화 (2026-12-22 사용자 결정)
+
+- 폴더에 기능을 하나씩 붙이면 도구만 늘어서, 15개를 8개로 줄이고 정렬·섞기·뽑기·거르기는 표에 맡겼다. 없앤 것: `create_folder`·`save_table`(→ `save_folder`), `add_chart`·`add_from_folder`·`move_in_folder`·`move_chart`(→ `add_to_folder`), `remove_chart`(→ `remove_from_folder`), `rename_folder`·`set_note`(→ `edit_folder`), `shuffle_folder`(→ `table_query(shuffle=true)` 뒤 덮어쓰기).
+- **빼기는 남겼다**: 표에서 뺀 뒤 덮어써도 되지만 자주 쓰는데 단계가 늘고, 거른 표로 덮어쓰다 다른 채보까지 빠질 수 있다.
+- **덮어쓰기**: 멘션은 확인 버튼 없이 바로 실행되므로 ① 뜻이 분명할 때만(`overwrite=true`, 이름이 겹친 새 폴더는 에러) ② 채보가 드나들었으면 "N개 빠짐, M개 추가"를 늘 보이고 ③ 되돌릴 수 있게 했다. 없는 폴더에는 에러다(이름을 잘못 말한 것일 수 있다).
+- **옮기기 = 자리를 말한 넣기**: `at`을 주면 이미 든 채보도 그 자리로 온다. `at`은 1부터, -1과 끝을 넘는 수는 맨 뒤, 안 주면 없는 것만 맨 뒤에 붙는다.
+- **폴더 표의 번호**: `show_folder` 표는 `stable_numbers=True`다. 번호가 폴더 안 자리라 뜻이 분명하므로 사용자가 아직 못 본(같은 턴에 만든) 표라도 `"t5:37,34"`로 고를 수 있다. 거르거나 정렬한 표에는 이어지지 않는다.
+- **되돌리기**: 폴더를 바꾸는 도구는 모두 같은 트랜잭션에서 바꾸기 전 모습을 `folders_undo`에 담는다. 게임마다 하나다. 되돌리면 되돌리기 직전 모습이 그 자리에 담겨 한 번 더 부르면 다시 적용된다. 게임을 말하지 않으면 주 게임이 아니라 가장 최근에 바꾼 게임의 것이다. 사용자가 말했을 때만 부른다(평가에서 모델이 자기가 뺀 것을 확인하려고 불러 되살린 일이 있었다).

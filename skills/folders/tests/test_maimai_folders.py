@@ -49,6 +49,7 @@ async def db() -> AsyncGenerator[aiosqlite.Connection]:
     await conn.executescript(_FOLDERS_SQL.read_text())
     await conn.executescript(_FOLDERS_SQL.with_name("002_chart_type.sql").read_text())
     await conn.executescript(_FOLDERS_SQL.with_name("003_position.sql").read_text())
+    await conn.executescript(_FOLDERS_SQL.with_name("004_undo.sql").read_text())
     try:
         yield conn
     finally:
@@ -76,13 +77,13 @@ def _chart(songdb: MaimaiSongDbService, key: str) -> ResolvedChart:
 
 async def test_std_and_dx_of_the_same_song_are_separate_folder_entries(skill, db, songdb) -> None:
     ctx = _ctx(db, songdb)
-    await skill.create_folder(ctx, "F")
+    await skill.save_folder(ctx, "F")
 
-    await skill.add_chart(ctx, "F", _chart(songdb, "STD:MAS"))
-    await skill.add_chart(ctx, "F", _chart(songdb, "DX:MAS"))
-    again = await skill.add_chart(ctx, "F", _chart(songdb, "DX:MAS"))
+    await skill.add_to_folder(ctx, "F", chart=_chart(songdb, "STD:MAS"))
+    await skill.add_to_folder(ctx, "F", chart=_chart(songdb, "DX:MAS"))
+    again = await skill.add_to_folder(ctx, "F", chart=_chart(songdb, "DX:MAS"))
 
-    assert again.data["added"] is False
+    assert again.data["added"] == 0
     shown = await skill.show_folder(ctx, "F")
     table = shown.table
     assert table is not None
@@ -92,15 +93,15 @@ async def test_std_and_dx_of_the_same_song_are_separate_folder_entries(skill, db
     assert "1. Both  STD  MAS  상수 12.6" in render_text(table).content
 
 
-async def test_remove_chart_only_removes_the_given_chart_type(skill, db, songdb) -> None:
+async def test_remove_one_chart_only_removes_the_given_chart_type(skill, db, songdb) -> None:
     ctx = _ctx(db, songdb)
-    await skill.create_folder(ctx, "F")
-    await skill.add_chart(ctx, "F", _chart(songdb, "STD:MAS"))
-    await skill.add_chart(ctx, "F", _chart(songdb, "DX:MAS"))
+    await skill.save_folder(ctx, "F")
+    await skill.add_to_folder(ctx, "F", chart=_chart(songdb, "STD:MAS"))
+    await skill.add_to_folder(ctx, "F", chart=_chart(songdb, "DX:MAS"))
 
-    removed = await skill.remove_chart(ctx, "F", _chart(songdb, "STD:MAS"))
+    removed = await skill.remove_from_folder(ctx, "F", chart=_chart(songdb, "STD:MAS"))
 
-    assert removed.data["removed"] is True
+    assert removed.data["count"] == 1
     left = (await skill.show_folder(ctx, "F")).table
     assert left is not None and [tc.row_chart_key(r) for r in left.rows] == [("Both", "DX", "MAS")]
 
@@ -117,8 +118,8 @@ async def test_bulk_save_and_add_keep_the_chart_type_from_the_table(skill, db, s
         builder.row(tc.chart_ref("Both", "MAS", chart.chart_type), tc.chart_cells(song, chart, columns))
     table = builder.build()
 
-    saved = await skill.save_table(ctx, table, "SAVED")
-    await skill.create_folder(ctx, "EMPTY")
+    saved = await skill.save_folder(ctx, "SAVED", table)
+    await skill.save_folder(ctx, "EMPTY")
     added = await skill.add_to_folder(ctx, "EMPTY", table)
 
     assert saved.data["count"] == 2 and added.data["count"] == 2
@@ -126,7 +127,7 @@ async def test_bulk_save_and_add_keep_the_chart_type_from_the_table(skill, db, s
 
 
 async def test_folders_are_per_game(skill, db, songdb) -> None:
-    await skill.create_folder(_ctx(db, songdb), "공용 이름")
+    await skill.save_folder(_ctx(db, songdb), "공용 이름")
 
     other = await skill.list_folders(_ctx(db, songdb, game="chunithm"))
     mine = await skill.list_folders(_ctx(db, songdb))

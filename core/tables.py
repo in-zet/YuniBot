@@ -111,6 +111,9 @@ class WorkTable:
     source_id: str = ""
     # 무작위로 뽑은 표(`select_rows`의 `sample`)의 뽑기 전 후보. 다시 뽑을 때 쓰고, 이게 있는 표는 턴 끝에 늘 붙인다.
     sample_pool: WorkTable | None = None
+    # 표의 번호가 데이터 자체의 순서다(폴더 안 자리). 사용자가 표를 보지 않고도 그 번호를 말할 수 있으므로, 같은 턴에
+    # 만든 표라도 번호로 고를 수 있다. 거르거나 정렬하면 번호의 뜻이 달라지므로 새 표에는 이어지지 않는다.
+    stable_numbers: bool = False
 
     @property
     def rows(self) -> tuple[Row, ...]:
@@ -158,7 +161,9 @@ def derive_table(table: WorkTable, groups: Iterable[Group], *, steps: Iterable[s
     kept = tuple(
         Group(group.title, group.rows) for group in groups if group.rows
     )
-    return replace(table, id="", groups=kept, summary=MappingProxyType({}), steps=(*table.steps, *steps))
+    return replace(
+        table, id="", groups=kept, summary=MappingProxyType({}), steps=(*table.steps, *steps), stable_numbers=False
+    )
 
 
 def _new_columns(table: WorkTable, columns: Sequence[Column]) -> list[Column]:
@@ -600,7 +605,8 @@ _NARROWING_OPTIONS = ("rows", "exclude_rows", "where", "exclude_table", "only_ta
 
 
 def select_rows(
-    table: WorkTable, *, columns: Sequence[str] | None = None, sample: int | None = None, **options: Any
+    table: WorkTable, *, columns: Sequence[str] | None = None, sample: int | None = None, shuffle: bool = False,
+    **options: Any,
 ) -> WorkTable:
     """`table_query`의 엔진. 조건에 맞는 행으로 새 표를 만든다(원래 표는 그대로). 표·묶음 요약은 버리고
     `steps`에 조건을 덧붙인다. 옵션은 `_select_numbered`와 같고, `columns`(칸 보이는 이름 목록)를 주면 그 칸만
@@ -608,7 +614,11 @@ def select_rows(
 
     `sample`은 위를 다 건 뒤 남은 행에서 그 수만큼 무작위로 뽑는다(행 순서·묶음은 그대로). 뽑은 표는 뽑기 전 후보를
     `sample_pool`에 남긴다. 뽑은 표에 그 행 수 이상을 다시 뽑으라 하면 그 안에서 고를 게 없으니 "다시 뽑기"로 보고
-    후보 전체에서 뽑는다(더 적게면 보이는 행 안에서 고른다 — "이 셋 중에 하나")."""
+    후보 전체에서 뽑는다(더 적게면 보이는 행 안에서 고른다 — "이 셋 중에 하나").
+
+    `shuffle`은 남은 행의 순서를 묶음 안에서 무작위로 섞는다(행은 늘거나 줄지 않는다)."""
+    if shuffle and options.get("sort") is not None:
+        raise TableError("sort와 shuffle은 같이 못 쓴다")
     if sample is not None:
         if sample < 1:
             raise TableError("sample은 1 이상이어야 한다")
@@ -616,6 +626,9 @@ def select_rows(
         if table.sample_pool is not None and sample >= table.row_count and not numbered:
             table = table.sample_pool
     groups, steps = _select_numbered(table, **options)
+    if shuffle:
+        groups = [(title, random.sample(rs, len(rs))) for title, rs in groups]
+        steps.append("순서 섞기")
     derived = derive_table(table, [Group(title, tuple(row for _n, row in rs)) for title, rs in groups], steps=steps)
     if columns is not None:
         derived = _show_columns(derived, columns)
@@ -660,6 +673,11 @@ def _show_columns(table: WorkTable, labels: Sequence[str]) -> WorkTable:
 
 
 
+def _peek_value(column: Column, value: Cell) -> Any:
+    """모델이 읽을 값. 랭크는 원래 값(기준 점수) 대신 이름을 준다 — 모델이 읽은 그대로 `where`에 쓴다."""
+    return value.text if column.value_type == "RankRef" and value.raw is not None else value.raw
+
+
 def peek_rows(table: WorkTable, *, limit: int = 10, **options: Any) -> dict[str, Any]:
     """`table_peek`의 엔진. 고른 행의 원래 값을 돌려준다. 행마다 원래 표의 번호를 붙인다."""
     if options.get("group_by") is not None or options.get("exclude_rows") is not None:
@@ -674,7 +692,7 @@ def peek_rows(table: WorkTable, *, limit: int = 10, **options: Any) -> dict[str,
         "table": table.id,
         "matched": len(flat),
         "rows": [
-            {"number": number, "values": {column.label: row.cell(column.name).raw for column in table.columns}}
+            {"number": number, "values": {column.label: _peek_value(column, row.cell(column.name)) for column in table.columns}}
             for number, row in flat[:limit]
         ],
     }
@@ -763,7 +781,7 @@ def resolve_table_arg(
     if mutates and stale:
         raise TableError("표가 동기화 전 값이라 다시 만들어야 한다")
     if numbers is not None:
-        if table_id in turn_table_ids:
+        if table_id in turn_table_ids and not table.stable_numbers:
             raise TableError("번호는 사람이 본 표에만 쓴다")
         table = pick_numbers(table, numbers, keep_order=needs is not None and needs.keep_order)
     if needs is not None:

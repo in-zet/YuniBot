@@ -105,7 +105,7 @@ from core.executor import ToolExecutor
 from core.permissions import InMemoryTagProvider
 from core.resolvers import ResolutionError, ResolverRegistry
 from core.tables import RowRef, TableBuilder, TableStore, cell
-from core.tool_types import ScoreRef
+from core.tool_types import RankRef, ScoreRef
 
 from core.core_tools import table_peek, table_query  # isort: skip
 
@@ -217,6 +217,36 @@ async def test_table_peek_returns_data_without_a_table() -> None:
     result = await _query(table_peek, {"table": "t1", "rows": [2]})
     assert result.table is None and result.display is None
     assert result.data["rows"] == [{"number": 2, "values": {"곡": "B", "점수": 1_009_000, "랭크": None}}]
+
+
+async def test_rank_is_read_by_name_and_a_score_in_a_rank_condition_uses_the_score_column() -> None:
+    class _RankResolver:
+        async def resolve(self, raw: str, ctx: ToolContext) -> Any:
+            if raw != "SS+":
+                raise ResolutionError(message="찾지 못함")
+            return type("R", (), {"min_score": 1_005_000})()
+
+    executor, ctx = _env()
+    ctx.services["_ref_resolvers"].register(RankRef, _RankResolver())  # pyright: ignore[reportAttributeAccessIssue]
+    builder = TableBuilder().column("score", "점수", "ScoreRef").column("rank", "랭크", "RankRef")
+    for score, base, rank in ((1_006_100, 1_005_000, "SS+"), (1_004_200, 1_000_000, "SS"), (None, None, "-")):
+        builder.row(RowRef("k", str(score)), {"score": cell(score), "rank": cell(base, rank)})
+    assert executor.tables is not None
+    _ = executor.tables.put("p1", "c1", builder.build(), now=0)
+
+    peek = await executor.invoke(_tool(table_peek), ctx, {"table": "t2"})
+    assert peek.result is not None
+    assert [r["values"]["랭크"] for r in peek.result.data["rows"]] == ["SS+", "SS", None]
+
+    async def scores(op: str, value: str) -> Any:
+        out = await executor.invoke(_tool(table_query), ctx, {"table": "t2", "where": [{"column": "랭크", "op": op, "value": value}]})
+        assert out.result is not None
+        return out.result.error or [r.cell("score").raw for r in out.result.table.rows]  # pyright: ignore[reportOptionalMemberAccess]
+
+    assert await scores(">=", "SS+") == await scores(">=", "1005000") == [1_006_100]
+    assert await scores(">=", "1006200") == []
+    assert "해석하지 못했다" in await scores("==", "1005000")
+    assert "해석하지 못했다" in await scores("<", "???")
 
 
 def test_table_tools_declare_array_parameters_for_the_model() -> None:
