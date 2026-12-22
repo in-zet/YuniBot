@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -39,6 +40,8 @@ from services.common.players import DiscordAccount, Player
 _DM_SCOPE = "dm"
 
 MAX_CONTEXT_PLAYER_MESSAGES = 10
+# 기억해 둔 고민이나 개인 사정을 관련 화제가 아니어도 안부로 꺼내도 되는 턴의 비율. 모델은 앞에 언제 꺼냈는지 몰라 "가끔"을 지키지 못한다.
+_BRING_UP_CHANCE = 0.1
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +91,18 @@ class ChannelMessage:
     channel_id: str | None = None
     # 디스코드 서버 닉네임(서버 밖이면 표시 이름). 호칭의 3순위로 쓴다.
     author_display_name: str | None = None
+
+
+def memory_snippet(memory_text: str, *, may_bring_up: bool) -> str:
+    """프롬프트에 넣는 본인 기억. `may_bring_up`은 고민·개인 사정을 먼저 꺼내도 되는 턴인지다(코드가 드물게 고른다)."""
+    worries = (
+        "이번에는 잡담이면 고민이나 개인 사정 하나를 안부 묻듯 먼저 꺼내도 된다" if may_bring_up
+        else "고민이나 개인 사정은 플레이어가 그 이야기를 할 때만 쓰고 먼저 꺼내지 않는다"
+    )
+    return (
+        "[참고: 유니가 이 플레이어에 대해 기억하고 있는 내용 — 줄 앞에 [게임]이 붙은 것은 그 게임 이야기일 때만 쓴다. "
+        f"{worries}]\n{memory_text}"
+    )
 
 
 def is_mention_eligible(*, trigger: ChannelMessage, bot_discord_id: str) -> bool:
@@ -354,10 +369,7 @@ class MentionEntry:
                 prompt_context_snippets.append(f"이 플레이어를 부를 이름: {address}")
         memory_text = await self._memory.get(player.id)
         if memory_text:
-            prompt_context_snippets.append(
-                "[참고: 유니가 이 플레이어에 대해 기억하고 있는 내용 — 줄 앞에 [게임]이 붙은 것은 그 게임 이야기일 때만 쓴다]"
-                f"\n{memory_text}"
-            )
+            prompt_context_snippets.append(memory_snippet(memory_text, may_bring_up=random.random() < _BRING_UP_CHANCE))
 
         tags = await self._players.tags_for(player.id)
         ctx = ToolContext(

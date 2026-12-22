@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 
 from core.agent import AgentTurnResult
-from core.numeric_check import unverified_note
+from core.numeric_check import GENERAL_TAG, unverified_note
 from core.tool_types import Display, table_display
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ def assemble_response(result: AgentTurnResult) -> AssembledResponse:
     # 하면서 표를 빼는 일이 다시 뽑기 12번 중 10번 있었다).
     sampled = result.last_table is not None and result.last_table.sample_pool is not None
     omit_tables = _NO_TABLE_TAG in text and not sampled
-    clean_text = _SHOW_TAG_RE.sub("", text).replace(_NO_TABLE_TAG, "").strip()
+    clean_text = _SHOW_TAG_RE.sub("", text).replace(_NO_TABLE_TAG, "").replace(GENERAL_TAG, "").strip()
     if unknown and clean_text:
         clean_text = f"{clean_text}\n{unverified_note(unknown)}"
 

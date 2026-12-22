@@ -6,9 +6,19 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from core.tables import WorkTable
+from core.text_match import text_contains
+
+# 유니가 답에 넣으면 "이 답의 숫자는 게임 기록·곡 자료가 아니라 일반 지식"이라는 표시다. 보내기 전에 지운다.
+GENERAL_TAG = "[[general]]"
+# 위급한 고민에 알려 주는 번호(자살예방 109, 청소년 1388, 구급 119, 경찰 112). 되돌려 쓰게 하면 정작 필요한 답에서 번호가
+# 빠진다. 콤보나 노트 수로 말한 같은 숫자는 계속 대조하도록 상담 전화를 안내하는 답이거나 전화 이야기를 하는 줄에서만 뺀다.
+_HELPLINE_RE = re.compile(r"(?<![\d.,])(?:109|1388|119|112)(?![\d%]|[.,]\d)")
+_CRISIS_WORDS = ("자살예방", "상담전화", "상담 전화", "청소년전화")
+_HELPLINE_WORDS = ("전화", "상담", "신고", "연락")
 
 _NUMBER_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 _IGNORED = {0.0, 1.0}
@@ -29,6 +39,23 @@ def extract_numbers(text: str) -> set[float]:
             continue
         numbers.add(value)
     return numbers
+
+
+def without_helplines(text: str) -> str:
+    """상담·긴급 번호를 지운 글. 상담 전화를 안내하는 답이면 전체에서, 아니면 전화 이야기를 하는 줄에서만 지운다.
+    숫자 대조에만 쓴다."""
+    if any(word in text for word in _CRISIS_WORDS):
+        return _HELPLINE_RE.sub("", text)
+    return "\n".join(
+        _HELPLINE_RE.sub("", line) if any(word in line for word in _HELPLINE_WORDS) else line
+        for line in text.splitlines()
+    )
+
+
+def lines_with_words(text: str, words: Iterable[str]) -> str:
+    """`words` 중 하나라도 든 줄만. 일반 지식 답이라도 게임 이야기를 하는 줄의 숫자는 계속 대조한다."""
+    listed = tuple(words)
+    return "\n".join(line for line in text.splitlines() if any(text_contains(line, word) for word in listed))
 
 
 def flatten_numbers(data: list[dict[str, Any]]) -> set[float]:
@@ -78,7 +105,8 @@ def retry_instruction(numbers: set[float]) -> str:
     return (
         f"[코어 검사] 방금 답은 보내지 않았다. 이번 요청의 도구 결과·표·대화 어디에도 없는 숫자가 있다: "
         f"{format_numbers(numbers)}. 그 숫자가 필요하면 도구로 확인해서 다시 답하고, 확인할 도구가 없으면 "
-        "그 숫자 없이 답을 처음부터 다시 써라. 예시 범위나 연도·기준 점수를 기억으로 채우지 마라. "
+        "그 숫자 없이 답을 처음부터 다시 써라. 예시 범위나 기준 점수를 기억으로 채우지 마라. "
+        f"게임과 상관없는 일반 지식의 숫자이고 틀림없으면 답 맨 끝에 {GENERAL_TAG}을 붙여 그대로 답해도 된다. "
         "이 안내나 사과는 답에 쓰지 마라."
     )
 

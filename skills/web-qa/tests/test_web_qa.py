@@ -93,7 +93,7 @@ async def test_search_returns_answer_with_required_sources_display(skill: Module
     assert result.display is not None
     assert "위키" in result.display.content and "https://example/위키" in result.display.content
     assert len(websearch.calls) == 1
-    assert websearch.calls[0]["query"] == "월드 엔드는 어떻게 해금해?"
+    assert websearch.calls[0]["query"].startswith("월드 엔드는 어떻게 해금해?\n\n(오늘 날짜: ")
     assert websearch.calls[0]["player_id"] == "p1"
 
 

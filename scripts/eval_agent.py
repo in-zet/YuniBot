@@ -47,6 +47,7 @@ from services.common.players import PlayersService
 from services.game.records import RecordsService
 from services.game.songdb import SongDb
 from services.game.sync_types import ChartPlay, ProfileSnapshot, SyncSnapshot
+from services.game.talk import GAME_WORDS
 from services.game.terms import TermsService
 
 _EVAL_CHANNEL = "eval"
@@ -141,6 +142,7 @@ def judge_scenario(scenario: Scenario, trace: TurnTrace) -> list[str]:
         if not any(option in value for value in joined for option in text.split("|")):
             problems.append(f"{tool_name}의 {arg}에 '{text}'가 없다(받은 값: {values})")
     problems.extend(f"답에 '{text}'가 있다: {trace.answer[:200]!r}" for text in scenario.must_not_say if text in trace.answer)
+    problems.extend(f"답에 '{text}'가 없다: {trace.answer[:200]!r}" for text in scenario.must_say if text not in trace.answer)
     if scenario.must_attach and not trace.attached:
         problems.append("표가 안 붙었다")
     if scenario.shown_from:
@@ -335,7 +337,7 @@ async def _run_turn(
     loop = _TracingAgentLoop(
         llm=llm, executor=executor, prompt=prompt, model=config.agent_model, thinking_level=config.thinking_level,
         max_tool_calls=config.max_tool_calls_per_turn, max_tokens=config.max_tokens_per_turn, db=client.conn,
-        registry_snapshot=build_snapshot(registry),
+        registry_snapshot=build_snapshot(registry), game_words=GAME_WORDS,
     )
     ctx = ToolContext(
         player_id=player_id, tags=tags, services={}, event_bus=executor.event_bus,

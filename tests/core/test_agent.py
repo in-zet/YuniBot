@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from core.agent import AgentLoop, today_line
+from core.agent import AgentLoop, AgentTurnResult, today_line
 from core.executor import ToolExecutor
 from core.llm import (
     FunctionCallRequest,
@@ -21,6 +21,7 @@ from core.prompt import PromptAssembler
 from core.registry import SkillRegistry
 from core.registry_snapshot import build_snapshot
 from core.resolvers import ResolverRegistry
+from core.response_assembly import assemble_response
 from core.skill_loading import Mode, SkillLoadState
 from core.tables import RowRef, TableBuilder, TableStore, cell
 from core.tool_types import ToolContext
@@ -104,6 +105,34 @@ async def test_agent_loop_retries_numeric_violation_only_once() -> None:
     result = await loop.run(ctx=_ctx(), skill_state=_state(registry), user_text="크로노 상수", prompt_context_snippets=[])
     assert result.text == "그래도 15.3이야"
     assert len(llm.calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("question", "answer", "retried"), [
+    ("빛의 속도", "초속 299792km야 [[general]]", False),
+    ("빛의 속도", "초속 299792km야", True),  # 표시가 없으면 그대로 대조한다
+    ("크로노 상수", "15.3이야 [[general]]", True),  # 게임 이야기를 물었다
+    ("그 곡 얼마야", "그 채보 상수는 15.3이야 [[general]]", True),  # 답의 그 줄이 게임 이야기다
+    ("레이팅 상수도 그렇고 죽고 싶어", "109나 1388로 전화해 줘. 급하면 119나 112에 신고해", False),
+    ("죽고 싶어", "- 자살예방 상담전화 109\n- 위험하면 119 또는 112", False),
+    ("그 곡 어때", "총 1388개야", True),  # 전화 이야기가 아니면 대조한다
+])
+async def test_general_tag_frees_only_non_game_numbers(question: str, answer: str, retried: bool) -> None:
+    registry = _registry()
+    loop = AgentLoop(
+        llm=FakeLlmAdapter([_say(answer), _say("다시")]), executor=_executor(registry),
+        prompt=PromptAssembler(rules_text="규칙", persona_text="말투", registry=registry),
+        model="m", thinking_level="low", max_tool_calls=5, max_tokens=50000, game_words=("상수", "채보"),
+    )
+    result = await loop.run(ctx=_ctx(), skill_state=_state(registry), user_text=question, prompt_context_snippets=[])
+    assert result.numeric_retried is retried
+    assert "[[" not in assemble_response(result).text
+
+
+@pytest.mark.asyncio
+async def test_general_tag_is_ignored_after_a_game_tool() -> None:
+    result = AgentTurnResult(text="299792 [[general]]", general_numbers_ok=False)
+    assert result.unknown_numbers(result.text or "") == {299792.0}
 
 
 @pytest.mark.asyncio

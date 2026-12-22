@@ -23,10 +23,13 @@ from core.llm import (
 )
 from core.llm_pricing import billable_input_tokens
 from core.numeric_check import (
+    GENERAL_TAG,
     extract_numbers,
     flatten_numbers,
+    lines_with_words,
     retry_instruction,
     table_numbers,
+    without_helplines,
 )
 from core.prompt import PromptAssembler
 from core.registry import LoadedSkill
@@ -67,6 +70,11 @@ class AgentTurnResult:
     tool_errors: list[str] = field(default_factory=list)
     # 모델이 본 대화 글. 여기 있는 숫자를 되풀이하는 것은 숫자 규칙 위반이 아니다(core/numeric_check.py).
     seen_text: str = ""
+    # 유니가 일반 지식 답이라고 표시(`GENERAL_TAG`)하면 숫자를 대조하지 않아도 되는 턴인지. 이번 메시지가 게임 이야기거나
+    # 게임 도구를 썼으면 False다 — 점수·상수 같은 게임 숫자는 표시가 있어도 계속 대조한다.
+    general_numbers_ok: bool = False
+    # 게임 이야기인지 가르는 낱말(조립자가 준다 — 코어는 게임을 모른다).
+    game_words: tuple[str, ...] = ()
     # 숫자 규칙 위반으로 답을 한 번 되돌려 다시 쓰게 했는지.
     numeric_retried: bool = False
     optional_displays: dict[str, Display] = field(default_factory=dict)
@@ -100,6 +108,9 @@ class AgentTurnResult:
         """text 속 숫자 중 어디서도 확인 안 된 것(숫자 규칙 위반). 맞는 숫자는 도구 `data`·오류 문구·표시물 본문,
         이번 턴의 작업 표, 모델이 본 대화 글(`seen_text` — 사용자가 말한 숫자를 되풀이하는 것은 지어낸 게 아니다)에
         있는 숫자다(2026-11-05: 대화 글과 표를 안 봐서 정상 답이 위반으로 잡혔다). 검사 규칙은 core/numeric_check.py."""
+        text = without_helplines(text)
+        if self.general_numbers_ok and GENERAL_TAG in text:
+            text = lines_with_words(text, self.game_words)
         known = flatten_numbers(self.collected_data) | extract_numbers(self.seen_text)
         for table in self.turn_tables:
             known |= table_numbers(table)
@@ -128,7 +139,9 @@ class AgentLoop:
         max_tokens: int,
         db: aiosqlite.Connection | None = None,
         registry_snapshot: RegistrySnapshot | None = None,
+        game_words: tuple[str, ...] = (),
     ) -> None:
+        self._game_words = game_words
         self._llm = llm
         self._executor = executor
         self._prompt = prompt
@@ -162,6 +175,12 @@ class AgentLoop:
             for skill in self._registry_skills() for spec in skill.code.tools if spec.name == tool_name
         ]
         return bare[0] if len(bare) == 1 else None
+
+    def _is_game_tool(self, spec: ToolSpec, skill_name: str | None) -> bool:
+        """게임 데이터를 다루는 도구인지: 게임에 딸린 스킬의 도구이거나, 표를 읽는 코어 도구."""
+        if skill_name is None:
+            return spec.name.startswith("table_")
+        return any(s.manifest.name == skill_name and s.manifest.games for s in self._registry_skills())
 
     def _requires_admin(self, spec: ToolSpec, skill_name: str | None) -> bool:
         if "admin" in spec.tags or "admin" in spec.tags_any:
@@ -239,7 +258,11 @@ class AgentLoop:
         대화 전체에 맞추면 앞 대화의 말로 스킬이 줄줄이 펼쳐진다(2026-11-28 실기: 66줄 대화로 9개)."""
         date_line = today_line()
         # 날짜 줄은 모델이 본 글이라 숫자 대조에서 맞는 숫자로 친다("2026년 12월 31일까지"를 위반으로 잡지 않게).
-        result = AgentTurnResult(seen_text=f"{date_line}\n{user_text}")
+        asked = user_text if trigger_text is None else trigger_text
+        result = AgentTurnResult(
+            seen_text=f"{date_line}\n{user_text}", game_words=self._game_words,
+            general_numbers_ok=bool(self._game_words) and not lines_with_words(asked, self._game_words),
+        )
         # 코어 도구 전용 내부 키(manifest.services 선언 대상이 아니다): table_query/table_peek이 쓴다.
         services: dict[str, object] = {
             **ctx.services,
@@ -382,6 +405,8 @@ class AgentLoop:
                 found = self._find_spec(call.name)
                 if found is not None and found[1] is not None:
                     skill_state.touch(found[1])
+                if found is not None and self._is_game_tool(found[0], found[1]):
+                    result.general_numbers_ok = False
                 if found is not None and self._requires_admin(found[0], found[1]):
                     result.used_admin_tool = True
                 if (

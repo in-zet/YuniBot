@@ -77,6 +77,7 @@ from services.game.registry import (
     resolve_game_name,
 )
 from services.game.table_columns import PARTIAL_ROW_HINTS
+from services.game.talk import GAME_WORDS
 
 logger = logging.getLogger(__name__)
 
@@ -671,7 +672,7 @@ async def build_client(config: CoreConfig) -> tuple[YuniClient, SkillRegistry, T
         llm=llm_adapter, executor=executor, prompt=prompt_assembler,
         model=config.agent_model, thinking_level=config.thinking_level,
         max_tool_calls=config.max_tool_calls_per_turn, max_tokens=config.max_tokens_per_turn,
-        db=conn, registry_snapshot=snapshot,
+        db=conn, registry_snapshot=snapshot, game_words=GAME_WORDS,
     )
     known_skill_names = {s.manifest.name for s in registry.enabled_skills()}
     conversation_skills = ConversationSkillStore(conn)

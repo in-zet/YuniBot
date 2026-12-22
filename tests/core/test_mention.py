@@ -358,3 +358,11 @@ async def test_mention_entry_drops_displays_when_the_token_cap_cut_the_answer_sh
         send=lambda text, displays: sent.append((text, list(displays))) or _noop(), typing=_NoopTyping(),
     )
     assert len(sent) == 1 and sent[0][0] in LLM_FAILURE_MESSAGES and sent[0][1] == []
+
+
+def test_memory_snippet_brings_up_worries_only_when_the_code_allows() -> None:
+    from core.mention import memory_snippet
+
+    worry = "면접을 앞두고 불안해한다"
+    assert "먼저 꺼내지 않는다" in memory_snippet(worry, may_bring_up=False)
+    assert "먼저 꺼내도 된다" in memory_snippet(worry, may_bring_up=True)
