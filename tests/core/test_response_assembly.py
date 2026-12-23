@@ -17,6 +17,11 @@ def test_extract_numbers_ignores_small_plain_integers() -> None:
     assert extract_numbers("레이팅 16.9726, 51곡, 점수 1,007,500") == {16.9726, 51.0, 1007500.0}
 
 
+def test_minus_sign_spacing_does_not_make_a_different_number() -> None:
+    known = flatten_numbers([{"meaning": "900,000점에서 상수-5.00까지", "delta": -12.5}])
+    assert extract_numbers("900,000점에서 상수 - 5.00까지, 12.5 떨어졌어") <= known
+
+
 def test_extract_numbers_ignores_zero_and_one() -> None:
     assert extract_numbers("한 번에 0개 남음, 1등") == set()
 

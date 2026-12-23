@@ -20,7 +20,9 @@ _HELPLINE_RE = re.compile(r"(?<![\d.,])(?:109|1388|119|112)(?![\d%]|[.,]\d)")
 _CRISIS_WORDS = ("자살예방", "상담전화", "상담 전화", "청소년전화")
 _HELPLINE_WORDS = ("전화", "상담", "신고", "연락")
 
-_NUMBER_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+# 부호는 읽지 않고 크기만 대조한다. 자료의 "상수-5.00"은 -5로, 유니가 띄어 쓴 "상수 - 5.00"은 5로 읽혀 맞는 숫자가 위반으로 잡혔다
+# (2026-12-22). 대신 부호만 틀린 말은 못 잡는다.
+_NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _IGNORED = {0.0, 1.0}
 # 소수점·쉼표 없는 작은 정수(순위 번호, "베스트 30"·"신곡 20" 같은 프레임 크기, 날짜, 곡 수)는 유니가
 # 계산해 만들어 낸 숫자가 아니라 말투·목록의 일부라 대조에서 뺀다(2026-10-19: 목록 번호와 프레임 크기가
@@ -35,7 +37,7 @@ def extract_numbers(text: str) -> set[float]:
         value = float(raw.replace(",", ""))
         if value in _IGNORED:
             continue
-        if raw.lstrip("-").isdigit() and abs(value) <= _MAX_FREE_INTEGER:
+        if raw.isdigit() and value <= _MAX_FREE_INTEGER:
             continue
         numbers.add(value)
     return numbers
@@ -65,7 +67,7 @@ def flatten_numbers(data: list[dict[str, Any]]) -> set[float]:
         if isinstance(value, bool):
             return
         if isinstance(value, (int, float)):
-            numbers.add(float(value))
+            numbers.add(abs(float(value)))
         elif isinstance(value, str):
             numbers.update(extract_numbers(value))
         elif isinstance(value, dict):
@@ -90,7 +92,7 @@ def table_numbers(table: WorkTable) -> set[float]:
             for value in row.cells.values():
                 texts.append(value.text)
                 if isinstance(value.raw, (int, float)) and not isinstance(value.raw, bool):
-                    numbers.add(float(value.raw))
+                    numbers.add(abs(float(value.raw)))
     for text in texts:
         numbers.update(extract_numbers(text))
     return numbers
