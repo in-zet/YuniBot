@@ -49,6 +49,13 @@ def jacket_url(jacket: str | None, *, now: datetime | None = None) -> str | None
     return f"{base}/{jacket}"
 
 
+def japan_jacket_url(jacket: str | None) -> str | None:
+    """재킷 파일 이름 → 일본판 주소(파일 이름은 두 판이 같다). 국제판과 대체 주소에서 못 받았을 때 쓴다. 이미 전체 주소면 None."""
+    if not jacket or jacket.startswith(("http://", "https://")):
+        return None
+    return f"{JACKET_BASE}/{jacket}"
+
+
 def _file_name(url: str) -> str | None:
     """캐시 파일 이름. 주소에 물음표 뒤 값이 있으면(Arcaea 재킷 — 일본 위키 주소는 곡마다 폴더가 다르고 파일 이름이 겹칠
     수 있다) 주소 전체의 해시를 붙여 겹치지 않게 한다."""

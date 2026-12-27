@@ -12,7 +12,7 @@ from core.tables import TableError, TableNeeds, WorkTable
 from core.tool_types import Display, DisplayFile, TableRef, ToolContext, ToolResult
 from services.arcaea.rating import is_max_score
 from services.game import table_columns as tc
-from services.game.image_cache import jacket_url
+from services.game.image_cache import jacket_url, japan_jacket_url
 
 # skills/image는 폴더 이름에 하이픈이 있어 보통의 패키지 import 경로로 쓸 수 없다 — 같은 폴더의 render.py를 파일 경로로 불러온다.
 render = load_sibling(__file__, "render", prefix="chunithm_image")
@@ -90,15 +90,12 @@ async def table_image(
 
     fetched = await ctx.image_cache.fetch_many([*jacket_urls.values(), *profile_urls])
     jackets = {title: fetched.get(url) if url else None for title, url in jacket_urls.items()}
-    # CHUNITHM-NET에서 못 받은 재킷(사이트 장애·시드에 없는 신곡)은 Chunimaru 주소로 한 번 더 받는다.
-    fallback_urls = {
-        title: url for title, data in jackets.items()
-        if data is None and (url := ctx.songdb.jacket_fallback_for(title)) is not None
-    }
-    if fallback_urls:
-        fallback_fetched = await ctx.image_cache.fetch_many(fallback_urls.values())
-        for title, url in fallback_urls.items():
-            jackets[title] = fallback_fetched.get(url)
+    # 못 받은 재킷(사이트 장애·시드에 없는 신곡)은 대체 주소(Chunimaru 등), 일본판 CHUNITHM-NET 순으로 더 받는다.
+    for address in (ctx.songdb.jacket_fallback_for, lambda title: japan_jacket_url(ctx.songdb.jacket_for(title))):
+        urls = {title: url for title, data in jackets.items() if data is None and (url := address(title)) is not None}
+        if urls:
+            again = await ctx.image_cache.fetch_many(urls.values())
+            jackets.update({title: again.get(url) for title, url in urls.items()})
 
     # 번호 지정이나 곡 칸이 빈 행 제외로 id가 비워진 표는 원래 표(source_id) 기준으로 본다.
     stored_id = table.id or table.source_id

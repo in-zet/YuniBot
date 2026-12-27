@@ -7,7 +7,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from services.game.image_cache import ImageCache, jacket_url
+from services.game.image_cache import ImageCache, jacket_url, japan_jacket_url
 
 _JST = ZoneInfo("Asia/Tokyo")
 
@@ -59,6 +59,12 @@ def test_jacket_url_keeps_full_url_and_handles_none() -> None:
     assert jacket_url("https://example.test/x.webp") == "https://example.test/x.webp"
     assert jacket_url(None) is None
     assert jacket_url("") is None
+
+
+def test_japan_jacket_url_is_only_for_file_names() -> None:
+    assert japan_jacket_url("a.jpg") == "https://new.chunithm-net.com/chuni-mobile/html/mobile/img/a.jpg"
+    assert japan_jacket_url("https://example.test/x.webp") is None
+    assert japan_jacket_url(None) is None
 
 
 async def test_fetch_downloads_then_serves_from_disk(tmp_path: Path) -> None:

@@ -143,6 +143,18 @@ async def test_table_image_falls_back_to_chunimaru_jacket_when_chunithm_net_fail
     assert cache.requested == ["https://chunimaru.example/b.webp"]  # 받은 곡 A는 대체 주소를 받지 않는다
 
 
+async def test_table_image_uses_the_japanese_site_when_no_other_source_has_the_jacket(skill: ModuleType) -> None:
+    """Chunimaru 국제판 목록에 없는 곡은 대체 주소가 없다(2026-12-27 "Fox Hunt")."""
+    japan = "https://new.chunithm-net.com/chuni-mobile/html/mobile/img/b.jpg"
+    songdb = _FakeSongDb(jackets={"곡 A": "https://img.test/a.webp", "곡 B": "b.jpg"})
+    cache = _FakeImageCache(available={"https://img.test/a.webp": _png(), japan: _png()})
+
+    result = await skill.table_image(_ctx(songdb=songdb, cache=cache, records=_FakeRecords()), _table(subject=None))
+
+    assert result.data["missing_jackets"] == 0
+    assert cache.requested == [japan]
+
+
 async def test_table_image_without_subject_does_not_touch_profile(skill: ModuleType) -> None:
     records = _FakeRecords()
     ctx = _ctx(songdb=_FakeSongDb(), cache=_FakeImageCache(), records=records)
