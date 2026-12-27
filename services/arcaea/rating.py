@@ -12,6 +12,14 @@ CLEAR_BONUS = Decimal("0.2")
 _PLACES = Decimal("1e-10")
 
 
+PURE_MEMORY_SCORE = 10_000_000
+
+
+def is_max_score(score: int, note_count: int | None) -> bool:
+    """이론치인가: 모든 노트가 최대 PURE면 10,000,000점에 노트마다 1점이 더 붙는다. 노트 수를 모르면 판정하지 않는다."""
+    return note_count is not None and score == PURE_MEMORY_SCORE + note_count
+
+
 def score_modifier(score: int) -> Decimal:
     """점수 보정. 10,000,000점 이상 +2, 9,800,000점 이상 +1 + 200,000점마다 1, 그 아래는 9,500,000점 기준 300,000점마다 1."""
     if score >= 10_000_000:

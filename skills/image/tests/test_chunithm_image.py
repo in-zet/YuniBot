@@ -5,6 +5,7 @@ import io
 import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -71,6 +72,7 @@ class _FakeImageCache:
 class _FakeRecords:
     profile: PlayerProfile | None = None
     nickname: str | None = None
+    synced_at: str | None = None
     profile_calls: list[str] = field(default_factory=list)
 
     async def player_profile(self, player_id: str) -> PlayerProfile | None:
@@ -79,6 +81,9 @@ class _FakeRecords:
 
     async def latest_sync_summary(self, player_id: str) -> object | None:
         return SimpleNamespace(nickname=self.nickname) if self.nickname else None
+
+    async def last_sync_at(self, player_id: str) -> str | None:
+        return self.synced_at
 
 
 def _table(*, subject: str | None, titles: tuple[str, ...] = ("곡 A", "곡 B"), summary: dict[str, str] | None = None) -> WorkTable:
@@ -177,7 +182,7 @@ async def test_table_image_subject_without_profile_still_draws(skill: ModuleType
 
 
 async def test_table_image_splits_many_rows_into_several_files(skill: ModuleType) -> None:
-    titles = tuple(f"곡 {i}" for i in range(31))
+    titles = tuple(f"곡 {i}" for i in range(61))
     ctx = _ctx(songdb=_FakeSongDb(), cache=_FakeImageCache(), records=_FakeRecords())
 
     result = await skill.table_image(ctx, _table(subject=None, titles=titles), layout=skill.Layout.LIST)
@@ -188,7 +193,7 @@ async def test_table_image_splits_many_rows_into_several_files(skill: ModuleType
 
 
 async def test_table_image_refuses_more_than_nine_pages_before_fetching_jackets(skill: ModuleType) -> None:
-    titles = tuple(f"곡 {i}" for i in range(271))
+    titles = tuple(f"곡 {i}" for i in range(541))
     cache = _FakeImageCache()
     ctx = _ctx(songdb=_FakeSongDb(), cache=cache, records=_FakeRecords())
 
@@ -231,6 +236,27 @@ async def test_current_version_goes_to_header_only_for_rating_table(skill: Modul
 
     assert seen[0] is not None and seen[0].version == "X-VERSE-X"
     assert seen[1] is None
+
+
+async def test_last_sync_date_goes_to_header_of_fresh_rating_table_only(
+    skill: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """2026-12-27 사용자 결정: 마지막 동기화 날짜. 옛 값 표에 새 동기화 날짜를 붙이면 거짓이라 뺀다."""
+    seen: list[Any] = []
+    monkeypatch.setattr(skill.render, "render_pages", lambda table, **kwargs: seen.append(kwargs["profile"]) or [])
+    synced = datetime(2026, 12, 26, 20, 0, tzinfo=UTC)
+    records = _FakeRecords(synced_at=synced.isoformat())
+    ctx = _ctx(songdb=_FakeSongDb(), cache=_FakeImageCache(), records=records)
+    rating = replace(_rating_table(skill, with_rating=True), subject="p1", id="t1")
+
+    await skill.table_image(ctx, rating)
+    await skill.table_image(ctx, replace(rating, summary={"평균": "15.0"}))
+    stale_tables = SimpleNamespace(is_stale=lambda *_: True)
+    await skill.table_image(replace(ctx, tables=stale_tables, channel_id="c1"), rating)  # type: ignore[arg-type]
+
+    expected: date = synced.astimezone().date()
+    assert seen[0] is not None and seen[0].synced_on == expected
+    assert seen[1] is None and seen[2] is None
 
 
 async def test_table_image_reports_drawn_columns(skill: ModuleType) -> None:
@@ -280,3 +306,23 @@ async def test_table_image_of_a_numbered_subset_uses_the_source_table_for_drew_a
 
     assert result.drew_table == "t7"
     assert tables.asked == ["t7"]
+
+
+async def test_table_image_marks_arcaea_max_scores_only_when_the_note_count_is_known(skill: ModuleType) -> None:
+    builder = TableBuilder(subject=None, unit="채보")
+    tc.add_columns(builder, tc.SONG, tc.DIFFICULTY, tc.SCORE, tc.LAMP)
+    for title, score in (("이론치", 10_001_000), ("하나 모자람", 10_000_999), ("노트 수 모름", 10_001_000)):
+        builder.row(tc.chart_ref(title, "FTR"), {
+            tc.SONG: tc.song_cell(title), tc.DIFFICULTY: tc.difficulty_cell("FTR"), tc.SCORE: tc.score_cell(score),
+            tc.LAMP: tc.lamp_cell("PURE MEMORY"),
+        })
+    table = replace(builder.build(), id="t1", game="arcaea")
+    notes = {"이론치": 1000, "하나 모자람": 1000}
+    ctx = SimpleNamespace(songdb=SimpleNamespace(note_count_for=lambda title, difficulty: notes.get(title)))
+
+    assert skill._max_rows(ctx, table) == {1}
+    assert skill._max_rows(ctx, replace(table, game="chunithm")) == frozenset()
+
+
+def test_style_game_names_match_the_registered_styles(skill: ModuleType) -> None:
+    assert {style.value for style in skill.StyleGame} == set(skill.render.STYLES)
