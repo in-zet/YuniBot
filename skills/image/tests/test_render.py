@@ -695,3 +695,19 @@ def test_rating_plate_shows_the_tier(game: str, rating: str) -> None:
         assert rim == tier[1]
     glow = canvas.getpixel((230, 40 - 5))
     assert (glow != (0, 0, 0)) == (look.rating_glows(rating, game) or tier[0] == "극무지개")
+
+
+def test_diamond_partner_fills_the_avatar_box() -> None:
+    icon = Image.new("RGBA", (170, 170), (0, 0, 0, 0))
+    for y in range(170):
+        half = 85 - abs(y - 85)
+        if half > 0:
+            icon.paste((250, 0, 0, 255), (85 - half, y, 85 + half, y + 1))
+    corners: dict[str, Any] = {}
+    for game in ("arcaea", "maimai"):
+        head = render.view.Head(game=game, title="표", steps=(), count="1채보", summary=(), character=icon)
+        image = Image.new("RGB", (300, 300))
+        style._avatar(image, 150, 150, 180, head)
+        corners[game] = image.getpixel((72, 72))
+    assert corners["arcaea"] == (250, 0, 0)
+    assert corners["maimai"] != (250, 0, 0)  # 다른 게임 그림은 키우지 않는다

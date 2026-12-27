@@ -488,23 +488,42 @@ def _cover(source: Image.Image | None, size: int) -> Image.Image:
     return _default_jacket().resize((size, size), Image.Resampling.LANCZOS)
 
 
+def _cover_scale(layer: Image.Image, mask: Image.Image) -> float:
+    """그림의 투명한 모서리가 칸(mask) 안에 보이지 않게 되는 확대 배율. 칸을 못 채우면 상한에서 멈춘다."""
+    alpha, inside = layer.getchannel("A"), mask.point([0] * 250 + [255] * 6)
+    scale = 1.0
+    while scale < 2.2:
+        size = (round(mask.width * scale), round(mask.height * scale))
+        x, y = (size[0] - mask.width) // 2, (size[1] - mask.height) // 2
+        shown = alpha.resize(size).crop((x, y, x + mask.width, y + mask.height))
+        holes = ImageChops.multiply(inside, ImageChops.invert(shown)).point([0] * 40 + [255] * 216)
+        if holes.getbbox() is None:
+            break
+        scale += 0.02
+    return scale
+
+
 def _avatar(image: Image.Image, cx: float, cy: float, size: int, head: Head) -> None:
-    """플레이어 아이콘: 흰 테 안에 틀 그림 위로 캐릭터. 둘 다 없으면 별."""
+    """플레이어 아이콘: 흰 테 안에 틀 그림 위로 캐릭터. 둘 다 없으면 별.
+    Arcaea 파트너는 마름모 그림이라 칸이 가득 차게 키운다(2026-12-27 사용자 결정)."""
     if head.character is None and head.frame is None:
         _sparkle(image, cx, cy, size * 0.47, _WHITE)
         _sparkle(image, cx, cy, size * 0.28, (190, 220, 255))
         return
     face = _gradient((size, size), ((120, 130, 230), (196, 150, 230)), vertical=True)
+    mask = _round_mask((size, size), 30)
     for layer, inset in ((head.frame, 0), (head.character, round(size * 0.05) if head.frame is not None else 0)):
         if layer is None:
             continue
         room = size - 2 * inset
         k = min(room / layer.width, room / layer.height)
+        if head.game == "arcaea" and layer.mode == "RGBA":
+            k *= _cover_scale(layer, mask)
         fitted = layer.resize((max(1, round(layer.width * k)), max(1, round(layer.height * k))), Image.Resampling.LANCZOS)
         face.paste(fitted, ((size - fitted.width) // 2, (size - fitted.height) // 2), fitted)
     outer = size + 18
     _over(image, (round(cx - outer / 2), round(cy - outer / 2)), _WHITE, _round_mask((outer, outer), 39))
-    image.paste(face, (round(cx - size / 2), round(cy - size / 2)), _round_mask((size, size), 30))
+    image.paste(face, (round(cx - size / 2), round(cy - size / 2)), mask)
 
 
 # ---------------------------------------------------------------- 바탕과 레이팅 판
