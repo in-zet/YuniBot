@@ -9,7 +9,6 @@ from __future__ import annotations
 import colorsys
 import math
 import random
-import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -24,6 +23,7 @@ from core.sibling import load_sibling
 if TYPE_CHECKING:
     from skills.image.view import Card, Fields, Head, Section
 
+common: Any = load_sibling(__file__, "common", prefix="image")
 look: Any = load_sibling(__file__, "rating_look", prefix="image")
 
 Color = tuple[int, int, int]
@@ -43,23 +43,23 @@ _STALE: Color = (255, 176, 92)
 _ASSUMED: Color = (60, 232, 220)
 _KINDS: dict[str, Color] = {"DX": (255, 150, 60), "STD": (70, 150, 240)}
 
-# 난이도: (카드 바탕, 글자색, 큰 카드에 쓰는 이름)
+# 난이도: (카드 바탕, 글자색)
 _PINK = ((170, 70, 130), (255, 206, 232))
-_DIFFICULTIES: dict[str, tuple[Color, Color, str]] = {
-    "BAS": ((24, 104, 70), (150, 240, 190), "BASIC"),
-    "ADV": ((160, 92, 24), (255, 214, 150), "ADVANCED"),
-    "EXP": ((150, 40, 70), (255, 176, 192), "EXPERT"),
-    "MAS": ((82, 52, 152), (214, 194, 255), "MASTER"),
-    "ULT": ((30, 18, 32), (255, 98, 118), "ULTIMA"),
-    "WE": (*_PINK, "WORLD'S END"),
-    "REM": ((150, 128, 200), (240, 228, 255), "Re:MASTER"),
-    "UTA": (*_PINK, "宴"),
-    "PST": ((34, 110, 160), (190, 232, 255), "PAST"),
-    "PRS": ((76, 128, 40), (220, 248, 170), "PRESENT"),
-    "FTR": ((112, 46, 136), (240, 190, 255), "FUTURE"),
-    "BYD": ((166, 28, 56), (255, 184, 196), "BEYOND"),
-    "ETR": ((120, 104, 176), (232, 222, 255), "ETERNAL"),
-    "INS": ((46, 62, 150), (196, 210, 255), "INSCRIBED"),
+_DIFFICULTIES: dict[str, tuple[Color, Color]] = {
+    "BAS": ((24, 104, 70), (150, 240, 190)),
+    "ADV": ((160, 92, 24), (255, 214, 150)),
+    "EXP": ((150, 40, 70), (255, 176, 192)),
+    "MAS": ((82, 52, 152), (214, 194, 255)),
+    "ULT": ((30, 18, 32), (255, 98, 118)),
+    "WE": _PINK,
+    "REM": ((150, 128, 200), (240, 228, 255)),
+    "UTA": _PINK,
+    "PST": ((34, 110, 160), (190, 232, 255)),
+    "PRS": ((76, 128, 40), (220, 248, 170)),
+    "FTR": ((112, 46, 136), (240, 190, 255)),
+    "BYD": ((166, 28, 56), (255, 184, 196)),
+    "ETR": ((120, 104, 176), (232, 222, 255)),
+    "INS": ((46, 62, 150), (196, 210, 255)),
 }
 _NO_DIFFICULTY: tuple[Color, Color, str] = ((52, 60, 112), (200, 208, 240), "")
 
@@ -146,15 +146,14 @@ class _RatingLayout:
     columns: int
     card_w: int
     frames: tuple[_Frame, _Frame]
-    label: str
     continuous: bool = False  # 두 묶음이 한 틀을 나눈 것이라 번호를 이어서 센다(상위 10 → 하위 40은 11번부터)
 
 
 # 묶음 크기(30+20·35+15·10+40)가 빈칸 없이 떨어지게 게임마다 줄 수를 맞췄다.
 _LAYOUTS: dict[str, _RatingLayout] = {
-    "chunithm": _RatingLayout(9, 200, (_Frame(3), _Frame(2)), "RATING"),
-    "maimai": _RatingLayout(10, 200, (_Frame(3, 2, 0), _Frame(2, 3, 0)), "でらっくす RATING"),
-    "arcaea": _RatingLayout(8, 230, (_Frame(2, 0, 350), _Frame(0)), "POTENTIAL", True),
+    "chunithm": _RatingLayout(9, 200, (_Frame(3), _Frame(2))),
+    "maimai": _RatingLayout(10, 200, (_Frame(3, 2, 0), _Frame(2, 3, 0))),
+    "arcaea": _RatingLayout(8, 230, (_Frame(2, 0, 350), _Frame(0)), True),
 }
 
 
@@ -174,18 +173,9 @@ _FONT_CHAIN = tuple(
 )
 _KOREAN_FONT = 1
 _KOREAN_STROKE = 0.02  # 한글 글꼴이 둥근 영문보다 가늘어 글자 크기의 이 비율만큼 굵힌다
-_MISSING = "\U000f1234"  # 어느 글꼴에도 없는 글자
-
-
 @lru_cache(maxsize=256)
 def _load(index: int, size: int) -> Font:
     return ImageFont.truetype(_FONT_CHAIN[index], size)
-
-
-def _shape(index: int, char: str) -> bytes:
-    image = Image.new("L", (80, 80))
-    ImageDraw.Draw(image).text((20, 60), char, font=_load(index, 40), fill=255, anchor="ls")
-    return image.tobytes()
 
 
 @lru_cache(maxsize=8192)
@@ -193,22 +183,16 @@ def _font_index(char: str) -> int:
     """그 글자를 가진 첫 글꼴. 없는 글자의 모양과 같으면 없는 것으로 본다."""
     if char.isspace():
         return 0
-    for index in range(len(_FONT_CHAIN)):
-        if _shape(index, char) != _shape(index, _MISSING):
+    for index, path in enumerate(_FONT_CHAIN):
+        if common.has_glyph(path, char):
             return index
     return 0
 
 
 @lru_cache(maxsize=4096)
-def _clean(text: str) -> str:
-    """앞 글자와 합쳐지지 않는 장식 기호를 뺀다(Arcaea의 "Ⅱ"에 겹쳐 찍힌 기호처럼 깨져 보인다)."""
-    return "".join(c for c in unicodedata.normalize("NFC", text) if not 0x300 <= ord(c) < 0x370)
-
-
-@lru_cache(maxsize=4096)
 def _runs(text: str) -> tuple[tuple[int, str], ...]:
     runs: list[tuple[int, str]] = []
-    for char in _clean(text):
+    for char in common.clean(text):
         index = _font_index(char)
         if runs and runs[-1][0] == index:
             runs[-1] = (index, runs[-1][1] + char)
@@ -240,12 +224,7 @@ def _text(
 
 
 def _fit(size: int, text: str, width: float) -> str:
-    text = _clean(text)
-    if _width(size, text) <= width:
-        return text
-    while text and _width(size, text + "…") > width:
-        text = text[:-1]
-    return text + "…"
+    return common.fit(lambda part: _width(size, part), text, width)
 
 
 def _shrink(sizes: Sequence[int], text: str, width: float) -> int:
@@ -254,32 +233,13 @@ def _shrink(sizes: Sequence[int], text: str, width: float) -> int:
 
 
 def _wrap(size: int, text: str, width: float) -> list[str]:
-    """두 줄까지. 띄어쓰기가 뒤쪽에 있으면 거기서, 아니면 글자 단위로 끊는다."""
-    text = _clean(text)
-    if _width(size, text) <= width:
-        return [text]
-    cut = len(text)
-    while cut > 1 and _width(size, text[:cut]) > width:
-        cut -= 1
-    space = text.rfind(" ", 0, cut + 1)
-    if space > cut * 0.5:
-        cut = space
-    return [text[:cut].strip(), _fit(size, text[cut:].strip(), width)]
+    return common.wrap(lambda part: _width(size, part), text, width)
 
 
 # ---------------------------------------------------------------- 도형
 
-def _mix(a: Color, b: Color, t: float) -> Color:
-    red, green, blue = (round(x + (y - x) * t) for x, y in zip(a, b, strict=True))
-    return red, green, blue
-
-
 def _scale(mask: Image.Image, k: float) -> Image.Image:
     return mask.point([round(v * k) for v in range(256)])
-
-
-def _over(image: Image.Image, xy: tuple[int, int], color: Color, mask: Image.Image) -> None:
-    image.paste(Image.new("RGB", mask.size, color), xy, mask)
 
 
 @lru_cache(maxsize=256)
@@ -310,7 +270,7 @@ def _polygon(image: Image.Image, points: Sequence[tuple[float, float]], color: C
     size = (math.ceil(max(p[0] for p in points)) - x0, math.ceil(max(p[1] for p in points)) - y0)
     mask = Image.new("L", (size[0] * k, size[1] * k), 0)
     ImageDraw.Draw(mask).polygon([((x - x0) * k, (y - y0) * k) for x, y in points], fill=255)
-    _over(image, (x0, y0), color, mask.resize(size, Image.Resampling.LANCZOS))
+    common.over(image, (x0, y0), color, mask.resize(size, Image.Resampling.LANCZOS))
 
 
 def _diamond(image: Image.Image, x: float, y: float, r: float, color: Color) -> None:
@@ -324,12 +284,6 @@ def _sparkle(image: Image.Image, x: float, y: float, r: float, color: Color) -> 
         angle, reach = i * math.pi / 4, r if i % 2 == 0 else r * 0.24
         points.append((x + reach * math.sin(angle), y - reach * math.cos(angle)))
     _polygon(image, points, color)
-
-
-def _gradient(size: tuple[int, int], colors: Sequence[Color], *, vertical: bool = False) -> Image.Image:
-    strip = Image.new("RGB", (1, len(colors)) if vertical else (len(colors), 1))
-    strip.putdata(list(colors))
-    return strip.resize(size, Image.Resampling.BICUBIC)
 
 
 def _fade_mask(size: tuple[int, int], alpha: Callable[[int], float]) -> Image.Image:
@@ -346,7 +300,7 @@ def _curtain(image: Image.Image, height: int, colors: Sequence[Color], seed: int
     while x < image.width:
         w, h = round(step * rng.uniform(0.7, 1.9)), max(1, round(height * rng.uniform(0.35, 1)))
         color = rng.choice(colors)
-        _over(image, (x, 0), color, _fade_mask((w, h), lambda y, h=h: alpha * (0.35 + 0.65 * y / h)))
+        common.over(image, (x, 0), color, _fade_mask((w, h), lambda y, h=h: alpha * (0.35 + 0.65 * y / h)))
         x += round(w * rng.uniform(0.62, 1.05))
 
 
@@ -368,7 +322,7 @@ def _meteor(image: Image.Image, x: float, y: float, tail: int, color: Color, sca
         star.append((cx + reach * math.sin(angle), h * 0.5 - reach * math.cos(angle)))
     draw.polygon(star, fill=255)
     mask = mask.rotate(38, expand=True, resample=Image.Resampling.BICUBIC)
-    _over(image, (round(x), round(y)), color, mask.resize((mask.width // k, mask.height // k), Image.Resampling.LANCZOS))
+    common.over(image, (round(x), round(y)), color, mask.resize((mask.width // k, mask.height // k), Image.Resampling.LANCZOS))
 
 
 def _rainbow_arc(image: Image.Image, cx: int, cy: int, radius: int, band: int, fade: float) -> None:
@@ -381,7 +335,7 @@ def _rainbow_arc(image: Image.Image, cx: int, cy: int, radius: int, band: int, f
         draw = ImageDraw.Draw(mask)
         for reach, fill in ((radius - i * band, 255), (radius - (i + 1) * band, 0)):
             draw.ellipse(((radius - reach) * k, (radius - reach) * k, (radius + reach) * k, (radius + reach) * k), fill=fill)
-        _over(image, (cx - radius, cy - radius), color, ImageChops.multiply(mask.resize((size, size), Image.Resampling.LANCZOS), fading))
+        common.over(image, (cx - radius, cy - radius), color, ImageChops.multiply(mask.resize((size, size), Image.Resampling.LANCZOS), fading))
 
 
 def _chevrons(image: Image.Image, x: float, y: float, count: int, color: Color, height: int) -> None:
@@ -393,7 +347,7 @@ def _chevrons(image: Image.Image, x: float, y: float, count: int, color: Color, 
             [(0, 0), (6 * k, 0), (13 * k, height * k / 2), (6 * k, height * k), (0, height * k), (7 * k, height * k / 2)],
             fill=round(255 * 0.75 * (1 - i / count)),
         )
-        _over(image, (round(x + i * 13), round(y)), color, mask.resize((14, height), Image.Resampling.LANCZOS))
+        common.over(image, (round(x + i * 13), round(y)), color, mask.resize((14, height), Image.Resampling.LANCZOS))
 
 
 def _pill(
@@ -403,7 +357,7 @@ def _pill(
     """알약 모양 표시. 너비를 돌려준다. `right`면 `x`가 오른쪽 끝이다."""
     width = round(_width(size, text) + height * 0.9)
     left = round(x - width if right else x)
-    _over(image, (left, round(y)), fill, _round_mask((width, height), height // 2))
+    common.over(image, (left, round(y)), fill, _round_mask((width, height), height // 2))
     _text(image, (left + width / 2, y + height / 2), text, size, color, align="center", middle=True)
     return width
 
@@ -421,10 +375,10 @@ def _gradient_text(
     if edge is not None:
         outline = Image.new("L", box, 0)
         ImageDraw.Draw(outline).text((pad, size), text, font=font, fill=255, anchor="ls", stroke_width=3, stroke_fill=255)
-        _over(image, origin, edge, outline)
+        common.over(image, origin, edge, outline)
     mask = Image.new("L", box, 0)
     ImageDraw.Draw(mask).text((pad, size), text, font=font, fill=255, anchor="ls")
-    image.paste(_gradient(box, colors, vertical=vertical), origin, mask)
+    image.paste(common.gradient(box, colors, vertical=vertical), origin, mask)
 
 
 def _rank(image: Image.Image, x: float, y: float, rank: str, size: int, *, right: bool = False, edge: bool = False) -> None:
@@ -443,65 +397,13 @@ def _medal(image: Image.Image, cx: int, cy: int, radius: int, lamp: str) -> None
     """램프 표시: 둥근 칩."""
     color = _LAMPS[lamp]
     shade: Color = (0, 80, 60) if lamp == "FC" else (120, 40, 20)
-    for inset, fill in ((0, color), (3, _WHITE), (5, _mix(color, shade, 0.12))):
+    for inset, fill in ((0, color), (3, _WHITE), (5, common.mix(color, shade, 0.12))):
         r = radius - inset
-        _over(image, (cx - r, cy - r), fill, _round_mask((2 * r, 2 * r), r))
+        common.over(image, (cx - r, cy - r), fill, _round_mask((2 * r, 2 * r), r))
     _text(image, (cx, cy), lamp, round(radius * (0.62 if len(lamp) == 3 else 0.82)), _INK, align="center", middle=True)
 
 
 # ---------------------------------------------------------------- 재킷·아이콘
-
-@lru_cache(maxsize=1)
-def _default_jacket() -> Image.Image:
-    """재킷이 없을 때의 그림: 파스텔 바탕에 모서리가 둥근 흰 음표 하나."""
-    size, k = 480, 2
-    image = _gradient((size, size), ((124, 116, 232), (176, 132, 232), (240, 156, 206)), vertical=True)
-    mask = Image.new("L", (size * k, size * k), 0)
-    draw = ImageDraw.Draw(mask)
-    left, right, top, slope, thick = 190, 334, 150, 26, 26  # 기둥 두 개의 가운데 x, 왼쪽 기둥 위 끝, 오른쪽이 높은 정도
-
-    def bar(x0: float, y0: float, x1: float, y1: float, width: float) -> None:
-        draw.line((x0 * k, y0 * k, x1 * k, y1 * k), fill=255, width=round(width * k))
-        for x, y in ((x0, y0), (x1, y1)):
-            r = width / 2 - 0.5
-            draw.ellipse(((x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k), fill=255)
-
-    bar(left, top, left, 330, thick)
-    bar(right, top - slope, right, 330 - slope, thick)
-    for offset in (0, 12, 24):
-        bar(left, top + offset, right, top - slope + offset, thick)
-    for x, y in ((left, 330), (right, 330 - slope)):
-        draw.ellipse(((x + thick / 2 - 88) * k, (y - 34) * k, (x + thick / 2) * k, (y + 38) * k), fill=255)
-    _over(image, (0, 0), _WHITE, mask.resize((size, size), Image.Resampling.LANCZOS))
-    return image
-
-
-def _cover(source: Image.Image | None, size: int) -> Image.Image:
-    """정사각형 재킷. 없거나 받지 못했으면 기본 재킷."""
-    if source is not None:
-        k = max(size / source.width, size / source.height)
-        scaled = source.resize((max(size, round(source.width * k)), max(size, round(source.height * k))), Image.Resampling.LANCZOS)
-        x, y = (scaled.width - size) // 2, (scaled.height - size) // 2
-        square = Image.new("RGB", (size, size), _NIGHT)
-        square.paste(scaled.crop((x, y, x + size, y + size)), (0, 0), scaled.getchannel("A").crop((x, y, x + size, y + size)))
-        return square
-    return _default_jacket().resize((size, size), Image.Resampling.LANCZOS)
-
-
-def _cover_scale(layer: Image.Image, mask: Image.Image) -> float:
-    """그림의 투명한 모서리가 칸(mask) 안에 보이지 않게 되는 확대 배율. 칸을 못 채우면 상한에서 멈춘다."""
-    alpha, inside = layer.getchannel("A"), mask.point([0] * 250 + [255] * 6)
-    scale = 1.0
-    while scale < 2.2:
-        size = (round(mask.width * scale), round(mask.height * scale))
-        x, y = (size[0] - mask.width) // 2, (size[1] - mask.height) // 2
-        shown = alpha.resize(size).crop((x, y, x + mask.width, y + mask.height))
-        holes = ImageChops.multiply(inside, ImageChops.invert(shown)).point([0] * 40 + [255] * 216)
-        if holes.getbbox() is None:
-            break
-        scale += 0.02
-    return scale
-
 
 def _avatar(image: Image.Image, cx: float, cy: float, size: int, head: Head) -> None:
     """플레이어 아이콘: 흰 테 안에 틀 그림 위로 캐릭터. 둘 다 없으면 별.
@@ -510,7 +412,7 @@ def _avatar(image: Image.Image, cx: float, cy: float, size: int, head: Head) -> 
         _sparkle(image, cx, cy, size * 0.47, _WHITE)
         _sparkle(image, cx, cy, size * 0.28, (190, 220, 255))
         return
-    face = _gradient((size, size), ((120, 130, 230), (196, 150, 230)), vertical=True)
+    face = common.gradient((size, size), ((120, 130, 230), (196, 150, 230)), vertical=True)
     mask = _round_mask((size, size), 30)
     for layer, inset in ((head.frame, 0), (head.character, round(size * 0.05) if head.frame is not None else 0)):
         if layer is None:
@@ -518,18 +420,18 @@ def _avatar(image: Image.Image, cx: float, cy: float, size: int, head: Head) -> 
         room = size - 2 * inset
         k = min(room / layer.width, room / layer.height)
         if head.game == "arcaea" and layer.mode == "RGBA":
-            k *= _cover_scale(layer, mask)
+            k *= common.cover_scale(layer, mask)
         fitted = layer.resize((max(1, round(layer.width * k)), max(1, round(layer.height * k))), Image.Resampling.LANCZOS)
         face.paste(fitted, ((size - fitted.width) // 2, (size - fitted.height) // 2), fitted)
     outer = size + 18
-    _over(image, (round(cx - outer / 2), round(cy - outer / 2)), _WHITE, _round_mask((outer, outer), 39))
+    common.over(image, (round(cx - outer / 2), round(cy - outer / 2)), _WHITE, _round_mask((outer, outer), 39))
     image.paste(face, (round(cx - size / 2), round(cy - size / 2)), mask)
 
 
 # ---------------------------------------------------------------- 바탕과 레이팅 판
 
 def _background(width: int, height: int) -> Image.Image:
-    image = _gradient((width, height), ((26, 20, 70), (20, 26, 76), (16, 32, 72), (18, 24, 62)), vertical=True)
+    image = common.gradient((width, height), ((26, 20, 70), (20, 26, 76), (16, 32, 72), (18, 24, 62)), vertical=True)
     _curtain(image, round(height * 0.30), _BEST.bars, 2, 0.07, 120)
     lattice = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(lattice)
@@ -538,7 +440,7 @@ def _background(width: int, height: int) -> Image.Image:
         for i in range(width // q // 2 + 2):
             cx, cy = i * 2 * q + (j % 2) * q, j * q
             draw.polygon([(cx, cy - q + 5), (cx + q - 5, cy), (cx, cy + q - 5), (cx - q + 5, cy)], fill=9)
-    _over(image, (0, 0), (150, 170, 255), lattice)
+    common.over(image, (0, 0), (150, 170, 255), lattice)
     return image
 
 
@@ -547,7 +449,7 @@ def _hues(size: tuple[int, int], saturation: float, *, vertical: bool = False) -
     for i in range(48):
         red, green, blue = colorsys.hsv_to_rgb(0.92 * i / 47, saturation, 1.0)
         colors.append((round(red * 255), round(green * 255), round(blue * 255)))
-    return _gradient(size, colors, vertical=vertical)
+    return common.gradient(size, colors, vertical=vertical)
 
 
 def _rating_plate(image: Image.Image, cx: float, y: int, size: tuple[int, int], rating: str, game: str, big: int, small: int) -> None:
@@ -565,13 +467,13 @@ def _rating_plate(image: Image.Image, cx: float, y: int, size: tuple[int, int], 
     if look.rating_glows(rating, game):
         for spread, strength in ((13, 0.26), (7, 0.38)):
             box = (w + 2 * spread, h + 2 * spread)
-            _over(image, (x - spread, y - spread), _mix((26, 28, 78), color, strength), _round_mask(box, 26 + spread))
+            common.over(image, (x - spread, y - spread), common.mix((26, 28, 78), color, strength), _round_mask(box, 26 + spread))
     if extreme:
         box = (w + 18, h + 18)
         image.paste(rim(box), (x - 9, y - 9), _scale(_round_mask(box, 34), 0.45))
     image.paste(rim(size), (x, y), _round_mask(size, 26))
     edge = 8 if extreme else 5
-    _over(image, (x + edge, y + edge), (14, 16, 44), _round_mask((w - 2 * edge, h - 2 * edge), 26 - edge))
+    common.over(image, (x + edge, y + edge), (14, 16, 44), _round_mask((w - 2 * edge, h - 2 * edge), 26 - edge))
 
     main, tail = look.split_rating(rating)
     tail_w = _width(small, tail) + 4 if tail else 0
@@ -597,12 +499,12 @@ def _rating_plate(image: Image.Image, cx: float, y: int, size: tuple[int, int], 
 def _difficulty(code: str | None) -> tuple[Color, Color, str]:
     if code is None:
         return _NO_DIFFICULTY
-    return _DIFFICULTIES.get(code, (*_NO_DIFFICULTY[:2], code))
+    return *_DIFFICULTIES.get(code, _NO_DIFFICULTY[:2]), common.DIFFICULTY_NAMES.get(code, code)
 
 
 def _panel(card: Card) -> Color:
     panel = _difficulty(card.code)[0]
-    return _mix(panel, _NIGHT, 0.6) if card.no_record is not None else panel
+    return common.mix(panel, _NIGHT, 0.6) if card.no_record is not None else panel
 
 
 def _code_text(card: Card) -> str:
@@ -652,7 +554,7 @@ def _small_card(card: Card, width: int, fields: Fields) -> Image.Image:
     dim = card.no_record is not None
     image = Image.new("RGB", (width, _card_height(width, fields)), panel)
     side = width - 10
-    cover = _cover(card.jacket, side)
+    cover = common.cover(card.jacket, side)
     if dim:
         cover = Image.blend(cover, Image.new("RGB", cover.size, _NIGHT), 0.58)
     image.paste(cover, (5, 5), _round_mask((side, side), 11))
@@ -661,7 +563,7 @@ def _small_card(card: Card, width: int, fields: Fields) -> Image.Image:
         _medal(image, width - 30, 30, 21, card.lamp)
     _jacket_marks(image, card, inset=11, bottom=side, size=17, height=27)
 
-    _over(image, (5, width), _NAVY, _round_mask((side, _TITLE_H), 8))
+    common.over(image, (5, width), _NAVY, _round_mask((side, _TITLE_H), 8))
     lines = _wrap(16, card.title, side - 14)
     for i, line in enumerate(lines):
         y = width + _TITLE_H / 2 + (i - (len(lines) - 1) / 2) * 19
@@ -693,7 +595,7 @@ def _small_card(card: Card, width: int, fields: Fields) -> Image.Image:
         if card.rank and not dim:
             _rank(image, right, y, card.rank, rank_size, right=True)
     if card.extras:
-        ImageDraw.Draw(image).line((left, y + 11, right - 1, y + 11), fill=_mix(panel, _WHITE, 0.28), width=2)
+        ImageDraw.Draw(image).line((left, y + 11, right - 1, y + 11), fill=common.mix(panel, _WHITE, 0.28), width=2)
         for i, (label, value) in enumerate(card.extras):
             _pair(image, left, right, y + 35 + i * _EXTRA_LINE, label, value, (16, 18), tint)
     return image
@@ -724,7 +626,7 @@ def _hero(card: Card, width: int, height: int, extra_h: int) -> Image.Image:
     narrow, wide = width <= _HERO_NARROW, width > 700
     image = Image.new("RGB", (width, height + extra_h), panel)
     side = height - 28
-    image.paste(_cover(card.jacket, side), (14, 14), _round_mask((side, side), 10))
+    image.paste(common.cover(card.jacket, side), (14, 14), _round_mask((side, side), 10))
     _number_pills(image, card, 24, 24, 23, 36, 15, 26)
     _jacket_marks(image, card, inset=24, bottom=height - 22, size=20, height=32)
     left, right = side + 32, width - 18
@@ -732,7 +634,7 @@ def _hero(card: Card, width: int, height: int, extra_h: int) -> Image.Image:
     const_size, const_h, name_y = (21, 34, 43) if narrow else (25, 38, 45)
     const_w = 0
     if card.const:
-        const_w = _pill(image, right, name_y - const_h / 2 - 9, card.const, const_size, const_h, _mix(panel, _WHITE, 0.86), panel, right=True)
+        const_w = _pill(image, right, name_y - const_h / 2 - 9, card.const, const_size, const_h, common.mix(panel, _WHITE, 0.86), panel, right=True)
     # 좁은 카드는 가장 긴 이름(Re:MASTER)에 맞춘 크기로 통일한다.
     name_size = _shrink((22, 21, 20, 19, 18), "Re:MASTER", right - left - const_w - 8) if narrow else 26
     _text(image, (left, name_y), name, name_size, tint)
@@ -741,7 +643,7 @@ def _hero(card: Card, width: int, height: int, extra_h: int) -> Image.Image:
         _chevrons(image, x, 27, max(0, min(12 if wide else 5, int((right - const_w - 12 - x) // 13))), tint, 17)
 
     strip = 70 if narrow else 62
-    _over(image, (left, 66), _NAVY, _round_mask((right - left, strip), 10))
+    common.over(image, (left, 66), _NAVY, _round_mask((right - left, strip), 10))
     room = right - left - 24
     size = 27 if wide else _shrink((20, 19, 18, 17, 20), card.title, room)
     lines = [_fit(size, card.title, room)] if wide else _wrap(size, card.title, room)
@@ -770,7 +672,7 @@ def _hero(card: Card, width: int, height: int, extra_h: int) -> Image.Image:
 
     if card.extras:
         columns = _hero_extra_columns(width, len(card.extras))
-        ImageDraw.Draw(image).line((14, height - 1, width - 15, height - 1), fill=_mix(panel, _WHITE, 0.28), width=2)
+        ImageDraw.Draw(image).line((14, height - 1, width - 15, height - 1), fill=common.mix(panel, _WHITE, 0.28), width=2)
         cell = (width - 28 - 28 * (columns - 1)) // columns
         step = (extra_h - 4) / -(-len(card.extras) // columns)
         for i, (label, value) in enumerate(card.extras):
@@ -788,16 +690,16 @@ def _edge(image: Image.Image, box: tuple[int, int, int, int], radius: int, lamp:
     stripe: list[Color] = []
     for i in range(sum(size)):
         t = i / period % len(colors)
-        stripe.append(_mix(colors[int(t)], colors[(int(t) + 1) % len(colors)], t - int(t)))
+        stripe.append(common.mix(colors[int(t)], colors[(int(t) + 1) % len(colors)], t - int(t)))
     band = Image.new("RGB", (len(stripe), 1))
     band.putdata(stripe)
     flow = band.resize((len(stripe), size[1])).transform(size, Image.Transform.AFFINE, (1, 1, 0, 0, 1, 0), Image.Resampling.BILINEAR)
     image.paste(flow, (x - 4, y - 4), _ring_mask(size, radius + 4, 0, 7))
-    _over(image, (x - 4, y - 4), _WHITE, _scale(_ring_mask(size, radius + 4, 5, 7), 0.85))
+    common.over(image, (x - 4, y - 4), _WHITE, _scale(_ring_mask(size, radius + 4, 5, 7), 0.85))
     if not ornament:
         return
     large = w > 400
-    bright, deep = colors[1], _mix(colors[0], (0, 0, 0), 0.12)
+    bright, deep = colors[1], common.mix(colors[0], (0, 0, 0), 0.12)
     gems = ((0, 11), (-17, 6), (17, 6)) if large else ((0, 7), (-11, 4), (11, 4))
     for gem_y in (y + h + 1,) if ornament == 1 else (y - 1, y + h + 1):
         for dx, r in gems:
@@ -831,29 +733,20 @@ class _Board:
         draw = ImageDraw.Draw(stripes)
         for i in range(-size[1], size[0], 26):
             draw.line((i, 0, i + size[1], size[1]), fill=150, width=10)
-        _over(self.image, (x, y), (150, 160, 220), _scale(_round_mask(size, 15), 0.07))
-        _over(self.image, (x, y), (170, 180, 236), ImageChops.multiply(stripes, _ring_mask(size, 15, 0, 3)))
+        common.over(self.image, (x, y), (150, 160, 220), _scale(_round_mask(size, 15), 0.07))
+        common.over(self.image, (x, y), (170, 180, 236), ImageChops.multiply(stripes, _ring_mask(size, 15, 0, 3)))
         _text(self.image, (x + size[0] / 2, y + size[1] / 2), "기록 없음", 20, (130, 138, 186), align="center", middle=True)
 
     def finish(self) -> Image.Image:
         for box, radius, lamp in self._edges:
             if lamp is None:
-                _over(self.image, box[:2], _ASSUMED, _ring_mask(box[2:], radius, 0, 5))
+                common.over(self.image, box[:2], _ASSUMED, _ring_mask(box[2:], radius, 0, 5))
             else:
                 _edge(self.image, box, radius, lamp)
         return self.image
 
 
 # ---------------------------------------------------------------- 머리말
-
-def _nickname(head: Head) -> str:
-    """전각 글자로 쓴 닉네임은 보통 폭으로 바꾼다."""
-    return unicodedata.normalize("NFKC", head.nickname or "")
-
-
-def _identity(head: Head) -> str:
-    return " ".join(part for part in (_nickname(head), head.level) if part)
-
 
 def _sync_note(head: Head) -> tuple[str, Color] | None:
     if head.stale:
@@ -863,13 +756,10 @@ def _sync_note(head: Head) -> tuple[str, Color] | None:
 
 def _band(width: int, height: int, dark: float) -> Image.Image:
     """머리말 띠의 바탕."""
-    image = _gradient((width, height), _HEAD_SKY)
+    image = common.gradient((width, height), _HEAD_SKY)
     _curtain(image, round(height * 0.85), _BEST.bars, _BEST.seed, 0.24, 70)
-    _over(image, (0, 0), (18, 18, 54), _fade_mask((width, height), lambda y: dark * (y - height * 0.35) / (height * 0.65)))
+    common.over(image, (0, 0), (18, 18, 54), _fade_mask((width, height), lambda y: dark * (y - height * 0.35) / (height * 0.65)))
     return image
-
-
-_GAME_NAMES = {"chunithm": "CHUNITHM", "maimai": "maimai", "arcaea": "Arcaea"}
 
 
 def _draw_head(image: Image.Image, head: Head) -> int:
@@ -889,7 +779,7 @@ def _draw_head(image: Image.Image, head: Head) -> int:
     left, right = 306, width - (280 if roomy else 34)
     size = _shrink((56, 50, 44, 38, 34), head.title, right - left)
     _text(band, (left, 100), _fit(size, head.title, right - left), size)
-    pills = [(_GAME_NAMES.get(head.game, head.game), _WHITE, _NAVY)]
+    pills = [(common.GAME_NAMES.get(head.game, head.game), _WHITE, _NAVY)]
     if head.stale:
         pills.append(("동기화 전 값", _STALE, _INK))
     if head.pages > 1:
@@ -899,7 +789,7 @@ def _draw_head(image: Image.Image, head: Head) -> int:
         x += _pill(band, x, 126, text, 25, 44, fill, color) + 10
     note = " · ".join((head.count, *head.steps))
     _text(band, (x + 8, 157), _fit(25, note, width - 34 - x - 8), 25, _SOFT)
-    owner = " · ".join(part for part in (_identity(head), *head.summary) if part)
+    owner = " · ".join(part for part in (common.identity(head), *head.summary) if part)
     _text(band, (left + 2, 206), _fit(21, owner, width - 34 - left), 21, _SUB)
     image.paste(band, (_MARGIN, _MARGIN), _round_mask(band.size, 26))
     return _MARGIN + _HEAD_H + 24
@@ -907,19 +797,15 @@ def _draw_head(image: Image.Image, head: Head) -> int:
 
 # ---------------------------------------------------------------- 보통 카드 표
 
-def card_columns(rows: int) -> int:
+def card_columns(rows: int, game: str) -> int:
     """카드 한 줄의 장수. 표 전체 크기로 정해서 쪽마다 폭이 같다."""
     return 10 if rows > _FEW_CARDS else 6
-
-
-def _grouped(sections: Sequence[Section]) -> bool:
-    return any(section.title is not None for section in sections) or len(sections) > 1
 
 
 def _group_panel(section: Section, height: int, index: int) -> Image.Image:
     """묶음 이름·개수·요약을 적은 왼쪽 판."""
     color = _GROUP_COLORS[index % len(_GROUP_COLORS)]
-    image = _gradient((_GROUP_W, height), (_mix(color, (40, 30, 110), 0.62), (22, 24, 72)), vertical=True)
+    image = common.gradient((_GROUP_W, height), (common.mix(color, (40, 30, 110), 0.62), (22, 24, 72)), vertical=True)
     _curtain(image, round(height * 0.55), (color, _WHITE), index + 3, 0.16, 34)
     title = section.title or "그 밖"
     size = _shrink((66, 56, 48, 40, 34, 28, 24), title, _GROUP_W - 24)
@@ -929,7 +815,7 @@ def _group_panel(section: Section, height: int, index: int) -> Image.Image:
         _text(image, (_GROUP_W / 2, y), line, size, align="center")
         y += size + 6
     y += 20 - size - 6
-    _over(image, (_GROUP_W // 2 - 24, y), color, _round_mask((48, 6), 3))
+    common.over(image, (_GROUP_W // 2 - 24, y), color, _round_mask((48, 6), 3))
     notes = [f"{section.total}개", *(["이어서"] if section.continued else []), *(f"{k} {v}" for k, v in section.summary.items())]
     for note in notes:
         y += 40
@@ -941,7 +827,7 @@ def _group_panel(section: Section, height: int, index: int) -> Image.Image:
 
 
 def draw_cards(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    columns, grouped = card_columns(rows), _grouped(sections)
+    columns, grouped = card_columns(rows, head.game), common.grouped(sections)
     height = _card_height(_CARD_W, fields)
     left = _MARGIN + (_GROUP_W + 14 if grouped else 0)
     width = left + columns * (_CARD_W + _GAP) - _GAP + _MARGIN
@@ -962,30 +848,14 @@ def draw_cards(head: Head, sections: Sequence[Section], fields: Fields, rows: in
 
 # ---------------------------------------------------------------- 레이팅표
 
-_SECTION_NAMES = {"베스트": "BEST", "구곡": "BEST", "신곡": "NEW"}
-
-
-def _section_name(section: Section) -> tuple[str, str]:
-    """"베스트 30" → ("BEST", "30"). 틀보다 곡이 적으면 개수는 "28/30"이다."""
-    name = (section.title or "").rstrip("0123456789").strip()
-    count = f"{section.total}/{section.slots}" if section.slots > section.total else str(section.total)
-    return _SECTION_NAMES.get(name, name), count
-
-
 def _palette(index: int) -> _Palette:
     return _BEST if index == 0 else _NEW
 
 
-def _notes(head: Head, sections: Sequence[Section]) -> list[str]:
-    """레이팅표 판에 덧붙이는 글: 보통 레이팅표가 아니면(가정·이전 버전 기준) 무슨 표인지, 그리고 나머지 요약."""
-    plain = head.title == " · ".join(section.title or "" for section in sections) or not head.steps
-    return [*([] if plain else [head.title]), *head.summary]
-
-
 def _side_panel(palette: _Palette, height: int, arc_y: int, solid: int) -> Image.Image:
-    image = _gradient((_SIDE, height), palette.sky, vertical=True)
+    image = common.gradient((_SIDE, height), palette.sky, vertical=True)
     _curtain(image, round(solid * 0.80), palette.bars, palette.seed, 0.34, 46)
-    _over(image, (0, 0), (18, 18, 54), _scale(_fade_mask(image.size, lambda y: (y - solid * 0.55) / (solid * 0.5)), 0.90))
+    common.over(image, (0, 0), (18, 18, 54), _scale(_fade_mask(image.size, lambda y: (y - solid * 0.55) / (solid * 0.5)), 0.90))
     if arc_y >= 280:
         _meteor(image, _SIDE * 0.03, arc_y + 128, 3, _WHITE, 0.62)
     _meteor(image, _SIDE * 0.70, 8, 3, palette.bars[1], 0.75)
@@ -1000,13 +870,9 @@ def _side_panel(palette: _Palette, height: int, arc_y: int, solid: int) -> Image
     return image
 
 
-def _average(section: Section) -> tuple[str, str] | None:
-    return next(iter(section.summary.items()), None)
-
-
 def _panel_foot(image: Image.Image, section: Section, palette: _Palette) -> None:
-    name, count = _section_name(section)
-    average = _average(section)
+    name, count = common.section_name(section)
+    average = common.average(section)
     y, right = image.height - 34, _SIDE - 30
     room = _SIDE - 76 - (_width(33, average[1]) if average else 0)
     size = _shrink((44, 40, 36, 32, 28), f"{name} {count}", room)
@@ -1024,12 +890,12 @@ _NOTE_LINE = 28
 
 def _profile_panel(head: Head, sections: Sequence[Section], height: int, label: str) -> Image.Image:
     """첫 판: 플레이어·최종 레이팅·버전·동기화 날짜. 낮으면 아이콘을 줄이고 줄을 합친다."""
-    notes = _notes(head, sections)
+    notes = common.notes(head, sections)
     cx = _SIDE / 2
     full = height >= _FULL_PANEL + _NOTE_LINE * len(notes)
     image = _side_panel(_BEST, height, 300 if full else 206, 560 if full else 410)
     sync = _sync_note(head)
-    nickname = _nickname(head)
+    nickname = common.nickname(head)
     name_size = _shrink((74, 66, 58, 50, 44, 38, 32), nickname, _SIDE - 44)
     nickname = _fit(name_size, nickname, _SIDE - 44)
 
@@ -1064,29 +930,15 @@ def _profile_panel(head: Head, sections: Sequence[Section], height: int, label: 
     return image
 
 
-# 두 번째 판의 무지개 안에 넣는 게임 로고(각 게임 공식 사이트). CHUNITHM·maimai 로고에는 버전 이름이 그려져 있어 그 버전일
-# 때만 쓴다 — 버전이 바뀌면 새 로고를 `logos/`에 넣고 여기에 적는다(그전까지는 별을 그린다).
-_LOGOS = {("chunithm", "Mate"): "chunithm-mate", ("maimai", "CiRCLE PLUS"): "maimai-circle-plus"}
-_PLAIN_LOGOS = {"arcaea": "arcaea"}  # 버전이 안 적힌 로고. 아래에 버전을 작게 적는다
-
-
-@lru_cache(maxsize=8)
-def _logo(name: str) -> Image.Image:
-    with Image.open(Path(__file__).parent / "logos" / f"{name}.webp") as image:
-        return image.convert("RGBA")
-
-
 def _draw_logo(image: Image.Image, cy: int, head: Head) -> bool:
-    plain = _PLAIN_LOGOS.get(head.game)
-    name = plain or _LOGOS.get((head.game, head.version or ""))
-    if name is None:
+    source = common.logo(head)
+    if source is None:
         return False
-    source = _logo(name)
     k = min((_SIDE - 40) / source.width, 180 / source.height)
     logo = source.resize((round(source.width * k), round(source.height * k)), Image.Resampling.LANCZOS)
     image.paste(logo, ((_SIDE - logo.width) // 2, cy - logo.height // 2), logo)
-    if plain is not None and head.version:
-        _text(image, (_SIDE / 2, cy + logo.height / 2 + 30), f"Ver. {head.version}", 22, _SOFT, align="center")
+    if (note := common.logo_note(head)) is not None:
+        _text(image, (_SIDE / 2, cy + logo.height / 2 + 30), note, 22, _SOFT, align="center")
     return True
 
 
@@ -1138,12 +990,12 @@ def draw_rating_cards(head: Head, sections: Sequence[Section], fields: Fields, r
     layout = _layout_for(head.game)
     blocks: list[tuple[Section, _Frame, list[_Slot], int]] = []
     for index, section in enumerate(sections):
-        second = index > 0 or (len(sections) == 1 and _section_name(section)[0] == "NEW")
+        second = index > 0 or (len(sections) == 1 and common.section_name(section)[0] == "NEW")
         frame = layout.frames[1 if second else 0]
         slots = _slots(frame, layout, max(section.slots, len(section.cards)), fields)
         height = max(slot.y + slot.h for slot in slots)
         if index == 0:
-            height = max(height, _COMPACT_PANEL + _NOTE_LINE * len(_notes(head, sections)))
+            height = max(height, _COMPACT_PANEL + _NOTE_LINE * len(common.notes(head, sections)))
         blocks.append((section, frame, slots, height))
     left = _MARGIN + _SIDE + _SIDE_GAP
     width = left + layout.columns * (layout.card_w + _GAP) - _GAP + _MARGIN
@@ -1151,7 +1003,7 @@ def draw_rating_cards(head: Head, sections: Sequence[Section], fields: Fields, r
     board = _Board(image)
     y = _MARGIN
     for index, (section, frame, slots, height) in enumerate(blocks):
-        panel = _profile_panel(head, sections, height, layout.label) if index == 0 else _second_panel(section, height, head)
+        panel = _profile_panel(head, sections, height, common.RATING_LABELS.get(head.game, "RATING")) if index == 0 else _second_panel(section, height, head)
         image.paste(panel, (_MARGIN, y), _round_mask(panel.size, 26))
         for i, slot in enumerate(slots):
             at = (left + slot.x, y + slot.y)
@@ -1190,7 +1042,7 @@ def _list_row(card: Card, width: int, fields: Fields) -> Image.Image:
         _text(image, (34, mid - 10), str(card.number), 24, main, align="center", middle=True)
         _text(image, (34, mid + 17), str(card.table_number), 15, tint, align="center", middle=True)
     side = _ROW_H - 12
-    cover = _cover(card.jacket, side)
+    cover = common.cover(card.jacket, side)
     if dim:
         cover = Image.blend(cover, Image.new("RGB", cover.size, _NIGHT), 0.5)
     image.paste(cover, (66, 6), _round_mask((side, side), 9))
@@ -1262,7 +1114,7 @@ def _draw_rows(board: _Board, section: Section, fields: Fields, y: int, width: i
 
 
 def draw_list(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    columns, grouped = list_columns(rows, fields.extras), _grouped(sections)
+    columns, grouped = list_columns(rows, fields.extras), common.grouped(sections)
     row_w = _TWO_COLUMN_W if columns == 2 else _LIST_W
     lines = sum(-(-len(section.cards) // columns) for section in sections)
     height = (
@@ -1305,7 +1157,7 @@ def draw_rating_list(head: Head, sections: Sequence[Section], fields: Fields, ro
     _sparkle(band, 392, 250, 14, _WHITE)
     x, room = 440, 490
     level_w = _width(30, head.level) + 16 if head.level else 0
-    nickname = _nickname(head)
+    nickname = common.nickname(head)
     size = _shrink((78, 68, 58, 50, 42, 36), nickname, room - level_w)
     nickname = _fit(size, nickname, room - level_w)
     _text(band, (x, 130), nickname, size)
@@ -1318,24 +1170,24 @@ def draw_rating_list(head: Head, sections: Sequence[Section], fields: Fields, ro
     if (sync := _sync_note(head)) is not None:
         y += 38
         _text(band, (x + 2, y), sync[0], 23, sync[1])
-    if notes := _notes(head, sections):
+    if notes := common.notes(head, sections):
         text = " · ".join(notes)
         size = _shrink((20, 18, 16), text, room * 2)
         for line in _wrap(size, text, room):
             y += 28
             _text(band, (x + 2, y), line, size, _SOFT)
     for index, section in enumerate(sections):
-        name, count = _section_name(section)
+        name, count = common.section_name(section)
         left = 964 + index * 350
         _text(band, (left, 100), name, 34)
         _text(band, (left + _width(34, name) + 9, 100), count, 34, _palette(index).accent)
-        if (average := _average(section)) is not None:
+        if (average := common.average(section)) is not None:
             _text(band, (left, 196), average[1], 62)
             _text(band, (left, 232), average[0], 22, _SUB)
     if head.rating is not None:
         plate_w = 528
         cx = band.width - 34 - plate_w / 2
-        _text(band, (cx - plate_w / 2 + 6, 76), layout.label, 26, _SOFT)
+        _text(band, (cx - plate_w / 2 + 6, 76), common.RATING_LABELS.get(head.game, "RATING"), 26, _SOFT)
         _text(band, (cx + plate_w / 2 - 6, 76), "★" * look.rating_stars(head.rating, head.game), 28, _STAR, align="right")
         _rating_plate(band, cx, 94, (plate_w, 160), head.rating, head.game, 126, 48)
     image.paste(band, (_MARGIN, _MARGIN), _round_mask(band.size, 26))
@@ -1343,7 +1195,7 @@ def draw_rating_list(head: Head, sections: Sequence[Section], fields: Fields, ro
     board = _Board(image)
     y = _MARGIN + _RATING_HEAD_H
     for index, section in enumerate(sections):
-        name, count = _section_name(section)
+        name, count = common.section_name(section)
         _section_line(image, y, name, count, "", _palette(index).accent)
         section = replace(section, cards=tuple(_numbered(card, layout) for card in section.cards))
         y = _draw_rows(board, section, fields, y + _SECTION_LINE_H, row_w, 2) + 16

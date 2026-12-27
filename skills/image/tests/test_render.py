@@ -38,6 +38,7 @@ def _load_render() -> ModuleType:
 
 render = _load_render()
 style = render.STYLES["maimai"]
+yuni = render.STYLES["yuni"]
 look = style.look
 
 
@@ -380,29 +381,34 @@ def test_arcaea_potential_glows_from_ten() -> None:
     assert look.rating_tier("11.366", "arcaea") is not None
 
 
-# ---------------------------------------------------------------- 마이마이 스타일(2026-12-27)
+# ---------------------------------------------------------------- 스타일(2026-12-27)
 
-@pytest.fixture
-def texts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """그림에 쓴 글자를 순서대로 모은다."""
+_USED = {"style": "yuni"}  # `_image`가 그릴 스타일
+
+
+@pytest.fixture(params=["yuni", "maimai"])
+def texts(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """그림에 쓴 글자를 순서대로 모은다. 이 고정물을 쓰는 시험은 스타일마다 한 번씩 돈다."""
     drawn: list[str] = []
-    real_text, real_gradient = style._text, style._gradient_text
+    module = render.STYLES[request.param]
+    monkeypatch.setitem(_USED, "style", request.param)
+    real_text, real_gradient = module._text, module._gradient_text
 
-    def text(image: Any, xy: Any, value: str, *args: Any, **kwargs: Any) -> None:
+    def text(image: Any, xy: Any, value: str, *args: Any, **kwargs: Any) -> Any:
         drawn.append(value)
-        real_text(image, xy, value, *args, **kwargs)
+        return real_text(image, xy, value, *args, **kwargs)
 
-    def gradient(image: Any, x: Any, y: Any, value: str, *args: Any, **kwargs: Any) -> None:
+    def gradient(image: Any, x: Any, y: Any, value: str, *args: Any, **kwargs: Any) -> Any:
         drawn.append(value)
-        real_gradient(image, x, y, value, *args, **kwargs)
+        return real_gradient(image, x, y, value, *args, **kwargs)
 
-    monkeypatch.setattr(style, "_text", text)
-    monkeypatch.setattr(style, "_gradient_text", gradient)
+    monkeypatch.setattr(module, "_text", text)
+    monkeypatch.setattr(module, "_gradient_text", gradient)
     return drawn
 
 
 def _image(table: WorkTable, layout: str = "card", **kwargs: Any) -> Image.Image:
-    ((_, data),) = render.render_pages(table, layout=layout, jackets={}, **kwargs)
+    ((_, data),) = render.render_pages(table, layout=layout, jackets={}, **{"style": _USED["style"], **kwargs})
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
@@ -465,7 +471,7 @@ def test_rating_table_draws_panels_and_both_numbers(texts: list[str]) -> None:
 
     _image(_rating_table(_FRAMES["chunithm"]), profile=profile)
 
-    assert {"YUNI", "Lv.77", "34", "Mate", "2026-12-26 동기화", "★★★★", "BEST", "30", "NEW", "20"} <= set(texts)
+    assert {"YUNI", "Lv.77", "34", "2026-12-26 동기화", "BEST", "30", "NEW", "20"} <= set(texts)
     assert {"31", "50"} <= set(texts)  # 신곡 묶음의 표 번호
 
 
@@ -476,6 +482,30 @@ def test_arcaea_numbers_continue_and_version_is_under_the_logo(texts: list[str])
 
     assert texts.count("11") == 1  # 하위 40의 첫 곡은 11번 하나만 적는다
     assert {"상위", "하위", "Ver. 7.0"} <= set(texts)
+
+
+def test_yuni_rating_places_line_up_without_empty_ones() -> None:
+    fields = render.view.Fields(chart=True, rating=True, score=True, extras=2)
+    for game, frames in _FRAMES.items():
+        layout = yuni._layout_for(game)
+        for frame, (size, _) in zip(layout.frames, frames.values(), strict=True):
+            lines: dict[float, list[Any]] = {}
+            for slot in yuni._slots(frame, layout.columns, size, fields):
+                lines.setdefault(slot.y, []).append(slot)
+            for line in lines.values():
+                assert line[0].x == 0
+                assert line[-1].x + line[-1].w == pytest.approx(yuni._WIDTH - 2 * yuni._MARGIN)
+                assert all(b.x - a.x - a.w == pytest.approx(yuni._GAP) for a, b in pairwise(line))
+                assert len({slot.h for slot in line}) == 1
+
+
+def test_version_without_its_own_logo_is_written_as_text(texts: list[str]) -> None:
+    table = _rating_table({"베스트": (30, 3)})
+    _image(table, profile=render.HeaderProfile(version="Mate"))
+    assert ("Mate" in texts) == (_USED["style"] == "maimai")  # 유니 스타일은 로고가 있으면 글자로 또 적지 않는다
+
+    _image(table, profile=render.HeaderProfile(version="다음 버전"))
+    assert "다음 버전" in texts
 
 
 def test_logo_is_only_drawn_for_the_version_written_in_it() -> None:
@@ -510,7 +540,7 @@ def test_rating_table_note_tells_what_kind_of_table_it_is(texts: list[str]) -> N
 
     _image(replace(table, steps=("점수를 가정한 레이팅표", *table.steps), summary={**table.summary, "지금 레이팅": "16.7000"}))
 
-    assert {"점수를 가정한 레이팅표", "지금 레이팅 16.7000"} <= set(texts)
+    assert all(any(note in text for text in texts) for note in ("점수를 가정한 레이팅표", "지금 레이팅 16.7000"))
 
 
 @pytest.mark.parametrize("layout", ["card", "list"])
@@ -546,39 +576,49 @@ def test_stale_table_says_so(layout: str, texts: list[str]) -> None:
     assert sum("동기화 전 값" in text for text in texts) == 2
 
 
-@pytest.mark.parametrize(("rows", "columns"), [(1, 6), (18, 6), (19, 10), (200, 10)])
-def test_ordinary_card_columns(rows: int, columns: int) -> None:
-    assert style.card_columns(rows) == columns
+@pytest.mark.parametrize(
+    ("name", "game", "rows", "columns"),
+    [("maimai", "chunithm", 18, 6), ("maimai", "arcaea", 19, 10), ("yuni", "chunithm", 1, 6), ("yuni", "arcaea", 18, 6),
+     ("yuni", "chunithm", 19, 9), ("yuni", "maimai", 200, 9), ("yuni", "arcaea", 19, 8)],
+)
+def test_ordinary_card_columns(name: str, game: str, rows: int, columns: int) -> None:
+    assert render.STYLES[name].card_columns(rows, game) == columns
 
 
 @pytest.mark.parametrize(("rows", "extras", "columns"), [(20, 0, 1), (21, 0, 2), (21, 1, 1)])
 def test_ordinary_list_columns(rows: int, extras: int, columns: int) -> None:
-    assert style.list_columns(rows, extras) == columns
+    assert all(module.list_columns(rows, extras) == columns for module in render.STYLES.values())
 
 
 def test_single_page_is_png_and_many_pages_are_numbered_jpegs(texts: list[str]) -> None:
-    ((name, data),) = render.render_pages(_chart_table(80), layout="card", jackets={})
-    assert name.endswith(".png")
-    assert _size(data)[0] == 2 * style._MARGIN + 10 * (style._CARD_W + style._GAP) - style._GAP
+    name = _USED["style"]
+    module = render.STYLES[name]
+    columns = module.card_columns(80, "chunithm")
+    card_w = {"yuni": yuni._CARD_W_DEFAULT, "maimai": style._CARD_W}[name]
+    ((file, data),) = render.render_pages(_chart_table(8 * columns), layout="card", jackets={}, style=name)
+    assert file.endswith(".png")
+    assert _size(data)[0] == 2 * module._MARGIN + columns * (card_w + module._GAP) - module._GAP
 
-    files = render.render_pages(_chart_table(81), layout="card", jackets={})
-    assert [name.rsplit("_", 1)[-1] for name, _ in files] == ["1.jpg", "2.jpg"]
+    files = render.render_pages(_chart_table(8 * columns + 1), layout="card", jackets={}, style=name)
+    assert [file.rsplit("_", 1)[-1] for file, _ in files] == ["1.jpg", "2.jpg"]
     assert all(data.startswith(b"\xff\xd8") for _, data in files)
     assert {"1/2쪽", "2/2쪽"} <= set(texts)
-    assert len(render._split(_chart_table(121), "list", "maimai")) == 3  # 두 단이라 한 장에 60곡
+    assert len(render._split(_chart_table(121), "list", name)) == 3  # 두 단이라 한 장에 60곡
 
 
-def test_picture_over_nine_pages_is_an_error_before_drawing() -> None:
-    render.check_pages(_chart_table(720), "card")
+@pytest.mark.parametrize(("name", "most"), [("yuni", 648), ("maimai", 720)])
+def test_picture_over_nine_pages_is_an_error_before_drawing(name: str, most: int) -> None:
+    render.check_pages(_chart_table(most), "card", name)
     with pytest.raises(TableError):
-        render.check_pages(_chart_table(721), "card")
+        render.check_pages(_chart_table(most + 1), "card", name)
 
 
 def test_card_height_grows_with_the_shown_columns() -> None:
     base = _height(_extras_table(()), "card")
+    one, two = (_height(_extras_table(names), "card") for names in ((_NOTES,), (_NOTES, _ARTIST)))
 
-    assert _height(_extras_table((_NOTES,)), "card") - base == 8 + style._EXTRA_LINE
-    assert _height(_extras_table((_NOTES, _ARTIST)), "card") - base == 8 + 2 * style._EXTRA_LINE
+    assert base < one < two
+    assert two - one == yuni._EXTRA_LINE
     assert _height(_extras_table((tc.SCORE,)), "card") > base
     assert _height(_extras_table((tc.SCORE,), hidden=(tc.SCORE,)), "card") == base
 
@@ -613,12 +653,15 @@ def test_every_combo_lamp_has_a_chip_color_and_an_edge(text: str) -> None:
 
     assert label in style._LAMPS
     assert label in style._EDGES
+    assert label in yuni._LAMPS
 
 
 def test_every_difficulty_of_every_game_has_a_color() -> None:
     codes = {code for game in _FRAMES for code in profile_for(game).long_to_short.values()}
 
     assert codes <= set(style._DIFFICULTIES)
+    assert codes <= set(yuni._DIFFICULTIES)
+    assert codes <= set(style.common.DIFFICULTY_NAMES)
 
 
 def test_max_score_mark_replaces_the_lamp_only_for_the_given_rows(texts: list[str]) -> None:
@@ -626,12 +669,13 @@ def test_max_score_mark_replaces_the_lamp_only_for_the_given_rows(texts: list[st
 
     _image(table, maxed={2})
 
-    assert (texts.count("MAX"), texts.count("PM")) == (1, 2)
+    # 유니 스타일의 큰 카드는 램프 이름을 풀어 쓴다
+    assert (texts.count("MAX"), texts.count("PM") + texts.count("PURE MEMORY")) == (1, 2)
 
 
 def _edge_pixel(table: WorkTable, layout: str = "card") -> tuple[int, int, int]:
     """첫 카드 왼쪽 테두리 가운데의 색."""
-    image = _image(table, layout)
+    image = _image(table, layout, style="maimai")
     pixel = image.getpixel((style._MARGIN + 1, style._MARGIN + style._HEAD_H + 24 + 44))
     assert isinstance(pixel, tuple)
     return pixel[0], pixel[1], pixel[2]
@@ -645,14 +689,15 @@ def test_lamp_edge_is_on_cards_but_not_on_list_rows() -> None:
     assert _edge_pixel(_extras_table(lamp), "list") == _edge_pixel(_extras_table(()), "list")
 
 
-def test_assumed_row_gets_teal_edge_over_the_lamp_and_a_mark(texts: list[str]) -> None:
+def test_assumed_row_is_marked_and_gets_teal_edge_over_the_lamp(texts: list[str]) -> None:
     table = replace(_rating_table({"베스트": (30, 3)}, assumed=1), summary={}, game="chunithm")
     ungrouped = replace(table, groups=(replace(table.groups[0], title=None),))
 
     for layout in ("card", "list"):
         texts.clear()
-        assert _edge_pixel(ungrouped, layout) == style._ASSUMED
+        _image(ungrouped, layout)
         assert texts.count("가정") == 1
+        assert _edge_pixel(ungrouped, layout) == style._ASSUMED
 
 
 def test_missing_const_draws_a_dash_instead_of_a_long_text(texts: list[str]) -> None:
@@ -667,7 +712,7 @@ def test_missing_const_draws_a_dash_instead_of_a_long_text(texts: list[str]) -> 
 
 
 def test_combining_marks_are_dropped_and_every_char_has_a_font() -> None:
-    assert style._clean("\u035f\u2161\u0301") == "Ⅱ"
+    assert style.common.clean("\u035f\u2161\u0301") == "Ⅱ"
     assert style._font_index("A") == style._font_index("あ") == 0
     assert style._font_index("가") == style._KOREAN_FONT
 
@@ -711,3 +756,18 @@ def test_diamond_partner_fills_the_avatar_box() -> None:
         corners[game] = image.getpixel((72, 72))
     assert corners["arcaea"] == (250, 0, 0)
     assert corners["maimai"] != (250, 0, 0)  # 다른 게임 그림은 키우지 않는다
+
+
+def test_yuni_fonts_cover_korean_and_japanese_in_their_own_faces() -> None:
+    assert yuni._font_index("A") == yuni._LATIN
+    assert yuni._font_index("가") == yuni._KOREAN_BOLD
+    assert yuni._runs("가", yuni._PLAIN) == ((yuni._KOREAN, "가"),)
+    assert yuni._font_index("カ") == yuni._font_index("漢") not in (yuni._LATIN, yuni._KOREAN_BOLD)
+
+
+@pytest.mark.parametrize("game", list(_FRAMES))
+def test_yuni_has_a_color_for_every_rating_tier(game: str) -> None:
+    top = 18_000 if game == "maimai" else 1_800
+    names = {look.rating_tier(str(n) if game == "maimai" else f"{n / 100:.2f}", game)[0] for n in range(0, top, 5)}
+
+    assert names - {"무지개", "극무지개"} <= set(yuni._TIERS)

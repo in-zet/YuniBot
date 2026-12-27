@@ -18,7 +18,7 @@ services: [songdb, records, image_cache, tables]
 
 ## 도구
 
-- `table_image(table, layout: card | list = card, style_game: maimai = maimai)` — 슬래시 없음, `mutates` 아님. `table`은 `Annotated[TableRef, TableNeeds(nonempty=[SONG])]`라 곡 칸이 빈 행은 실행기가 뺀다.
+- `table_image(table, layout: card | list = card, style_game: yuni | maimai = yuni)` — 슬래시 없음, `mutates` 아님. `table`은 `Annotated[TableRef, TableNeeds(nonempty=[SONG])]`라 곡 칸이 빈 행은 실행기가 뺀다.
 - 결과: `Display.files`에 그림(쪽마다 한 장), `ToolResult.drew_table`에 표 id(코어가 그 표의 글자 자동 출력을 건너뜀), `data`에 `table`·`images`·`rows`·`missing_jackets`.
 - 표를 거르거나 정렬하거나 묶지 않는다. 묶음·표지·요약·행 번호는 표가 가진 그대로 그린다.
 
@@ -27,13 +27,26 @@ services: [songdb, records, image_cache, tables]
 - **서비스 이름**: 설계는 `services: [songdb, records, http]`였다. 그림 받기와 디스크 캐시를 `services/game/image_cache.py`의 `ImageCache`(서비스 이름 `image_cache`, `core/bot.py`에서 `data/images/`로 만든다)로 묶어, 스킬은 `image_cache`를 쓴다. `http` 서비스는 `ImageCache`가 안에서 쓴다. 옛 값 표시를 알아내려고 `tables`도 선언한다(`ctx.tables.is_stale`).
 - **재킷 주소**: `image_cache.jacket_url`. 파일 이름이면 국제판 `INTERNATIONAL_JACKET_BASE`, 일본 시각 4~7시에는 `JACKET_BASE`(chuni-penguin `constants`). 이미 `http(s)://`로 시작하면 그대로 쓴다.
 - **`SongRecord.jacket`**: 시드의 `jacket` 값(파일 이름). Chunimaru 덧씌우기가 시드에 없던 곡을 만들 때나, 시드에 재킷이 없던 곡에는 Chunimaru가 준 전체 주소를 넣는다(설계에는 없던 보강 — 최신 곡의 재킷이 빈 사각형이 되지 않게). 시드에 값이 있으면 덮어쓰지 않는다. `songdb.jacket_for(title)`로 꺼낸다. Chunimaru가 준 주소는 시드 값이 있어도 `SongRecord.jacket_fallback`에 따로 두고(`songdb.jacket_fallback_for`), `table_image`가 CHUNITHM-NET 재킷을 못 받은 곡만 이 주소로 한 번 더 받는다(2026-10-22, 세가 사이트 장애 때 신곡 재킷이 전부 빈 칸이었다). 이것도 못 받으면 기본 재킷이다.
-- **캐시와 받기**: 파일 이름은 주소의 마지막 부분. 디스크에 있으면 받지 않는다. 받은 바이트는 Pillow로 그림인지 검사한 뒤에만 저장한다(HTML 오류 페이지가 영구 캐시되지 않게). 실패한 그림은 None이고 캐시하지 않는다. 재킷이 None이면 빈 사각형이 아니라 음표가 있는 **기본 재킷**을 그린다(`style_maimai._default_jacket`, 2026-10-22 사용자 지시, 그림 파일 없이 도형으로. 파스텔 바탕에 흰 음표 하나 — 2026-12-27 사용자 결정). 같은 주소는 한 번만 받고 동시에 8개까지.
+- **캐시와 받기**: 파일 이름은 주소의 마지막 부분. 디스크에 있으면 받지 않는다. 받은 바이트는 Pillow로 그림인지 검사한 뒤에만 저장한다(HTML 오류 페이지가 영구 캐시되지 않게). 실패한 그림은 None이고 캐시하지 않는다. 재킷이 None이면 빈 사각형이 아니라 음표가 있는 **기본 재킷**을 그린다(`common.default_jacket`, 2026-10-22 사용자 지시, 그림 파일 없이 도형으로. 파스텔 바탕에 흰 음표 하나 — 2026-12-27 사용자 결정). 같은 주소는 한 번만 받고 동시에 8개까지.
 - **호출 간격**: `HttpService.get(url, *, min_interval_seconds=None)`을 더해 그림 받기만 호스트별 0.1초 간격으로 센다(기본 1초면 50장에 50초). 한도 계수기는 (호스트, 간격)별이다.
-- **그리는 코드(2026-12-27 개편)**: `skill.py`가 songdb·records·image_cache로 재료를 모은다. `render.py`는 표를 읽어 그릴 내용(`view.py`: `Head`·`Section`·`Card`·`Fields`)으로 옮기고 쪽을 나눈다. 그리기는 스타일마다 파일 하나(`style_maimai.py`)이고 `render.STYLES`에 적는다. 레이팅 숫자의 색 단계는 `rating_look.py`.
+- **그리는 코드(2026-12-27 개편)**: `skill.py`가 songdb·records·image_cache로 재료를 모은다. `render.py`는 표를 읽어 그릴 내용(`view.py`: `Head`·`Section`·`Card`·`Fields`)으로 옮기고 쪽을 나눈다. 그리기는 스타일마다 파일 하나(`style_yuni.py`·`style_maimai.py`)이고 `render.STYLES`에 적는다. 두 스타일이 같이 쓰는 것(재킷·로고·글자 다듬기·묶음 이름)은 `common.py`, 레이팅 숫자의 색 단계는 `rating_look.py`.
 
 ## 스타일 게임 (2026-12-27 사용자 결정)
 
-- `style_game`은 그림의 디자인을 어느 게임풍으로 하는가다. 표의 게임과는 상관없다. 지금은 `maimai` 하나이고 모든 게임의 표를 이 스타일로 그린다. 스타일을 더하려면 `style_<이름>.py`를 만들어 `render.STYLES`와 `skill.StyleGame`에 적는다.
+- `style_game`은 그림의 디자인을 어느 게임풍으로 하는가다. 표의 게임과는 상관없다. `yuni`(기본)와 `maimai`가 있고 어느 쪽이든 모든 게임의 표를 그린다(이름과 기본값은 2026-12-27 사용자 결정). 스타일을 더하려면 `style_<이름>.py`를 만들어 `render.STYLES`와 `skill.StyleGame`에 적는다.
+
+## 유니 스타일
+
+CHUNITHM UNIVERSE·YOUNITHM의 분위기(밝은 하늘, 육각 무늬, 게이트 문양)를 따온 밝은 그림. 좌표의 두 배로 그린 뒤 줄여서 가장자리를 매끈하게 한다(한 장 2~4초).
+
+- **모서리**: 카드의 왼쪽 위와 오른쪽 아래를 육각형 빗변과 같은 30도로 자르고 번호 육각형을 안쪽에 같은 간격으로 앉힌다.
+- **레이팅표**: 머리말 하나(가운데 육각 초상, 왼쪽 플레이어·레벨·동기화 날짜·덧붙이는 글, 오른쪽 최종 레이팅·별·로고) 아래에 묶음마다 이름 줄(개수·평균). 로고가 없는 버전이면 버전 이름을 글자로 적는다. 카드 배치는 마이마이 스타일과 같은 수(9장에 큰 카드 3·2 / 10장에 3+2·2+3 / 8장에 2)다. 남는 자리는 "기록 없음" 카드.
+- **보통 표**: 카드는 18곡까지 한 줄 6장, 넘으면 9장(Arcaea는 곡 레이팅이 길어 카드를 넓히고 8장). 목록은 20곡이 넘고 범용 칸이 없으면 두 단.
+- **점수가 없는 표**는 상수를 오른쪽에 크게 쓴다. 기록 없는 채보는 흐리게.
+- **범용 칸**: 작은 카드는 가는 줄 아래에 한 줄씩(이름 왼쪽, 값 오른쪽). 큰 카드는 아래 띠에서 첫 칸은 재킷 아래, 나머지는 제목과 같은 자리부터 — 큰 카드만 있는 줄은 한 줄, 작은 카드와 같이 있는 줄(maimai)은 높이가 정해져 있어 두 칸씩. 목록은 제목과 점수 사이에 176px씩 가운데 맞춤이고, 제목 자리가 줄지 않게 그림을 넓힌다(한 단은 3칸째부터).
+- **램프**: 테두리와 오른쪽 위 이름표. FC·FR → FC+ → AJ·AP·PM(빛 번짐) → AJC·AP+·MAX(무지개·반짝임) 순으로 화려해진다. 넓은 큰 카드에는 전체 이름을 쓴다. 목록은 줄 오른쪽 끝을 램프 색으로 채운다. 가정한 채보는 청록 테두리와 "가정" 표시.
+- **최종 레이팅**: 단계마다 밝은 바탕용 색을 따로 둔다(`_TIERS`). 모두 흰 테두리 하나이고, 무지개는 옅은 빛, 극무지개는 비스듬한 진한 무지개와 조금 더 센 빛. 셋째·넷째 자리는 효과 없이 작은 회색. 아르케아 10.00부터 빛 번짐.
+- **글꼴**: Jost → Noto Sans JP → 한글은 G마켓 산스(숫자와 크기가 맞게 0.86배로 줄이고 올린다) → Pretendard JP → `fonts-noto-cjk`. G마켓 산스에는 가나도 있어 일본어 글꼴보다 뒤에 둔다(앞에 두면 한 제목에서 글꼴이 섞인다). 모두 OFL이고 라이선스를 같이 넣었다.
 
 ## 마이마이 스타일
 
@@ -41,7 +54,7 @@ services: [songdb, records, image_cache, tables]
 
 - **레이팅표 카드형**(`draw_rating_cards`): 요약에 최종 레이팅이 있고 묶음이 둘까지, 60곡까지인 표(`render.is_rating_layout`). 거르거나 묶음을 푼 표는 요약이 지워지므로 보통 배치가 된다.
   - 왼쪽 판(430px): 첫 묶음 판에 아이콘·닉네임·레벨·별·최종 레이팅·버전·마지막 동기화 날짜, 아래에 `BEST 30`과 평균. 둘째 묶음 판에는 무지개 안에 **게임 로고**(2026-12-27 사용자 요청)와 `NEW 20`·평균. 판이 낮으면(아르케아, 신곡만) 줄인 배치로 그리고 버전은 뺀다. 아르케아 파트너 아이콘은 마름모라서 칸이 가득 차게 키워 자른다(2026-12-27 사용자 결정).
-  - 로고는 `skills/image/logos/`(각 게임 공식 사이트). CHUNITHM·maimai 로고에는 버전 이름이 그려져 있어 곡 DB의 지금 버전과 같을 때만 쓴다(`_LOGOS`). **버전이 바뀌면 새 로고를 넣어야 하고 그전까지는 별이 나온다.** 아르케아 로고에는 버전이 없어 바로 아래에 `Ver. 7.0`을 작게 적는다.
+  - 로고는 `skills/image/logos/`(각 게임 공식 사이트). CHUNITHM·maimai 로고에는 버전 이름이 그려져 있어 곡 DB의 지금 버전과 같을 때만 쓴다(`common._LOGOS`). **버전이 바뀌면 새 로고를 넣어야 하고 그전까지는 별이 나온다.** 아르케아 로고에는 버전이 없어 바로 아래에 `Ver. 7.0`을 작게 적는다.
   - 오른쪽: CHUNITHM은 한 줄 9장에 큰 카드 3·2, maimai는 10장에 큰 카드 3·2(빈칸이 없게 큰 카드 줄에 일반 카드 2·3장을 같이 놓는다), Arcaea는 8장에 상위 10만 큰 카드 2장. 아르케아 하위 40의 번호는 11부터 잇는다.
   - 틀보다 곡이 적으면 남는 자리를 점선 카드 "기록 없음"으로 그리고 개수를 `28/30`으로 적는다.
   - 가정·이전 버전 기준 레이팅표는 무슨 표인지(`steps` 첫 마디)와 나머지 요약("지금 레이팅" 등)을 판에 덧붙인다.

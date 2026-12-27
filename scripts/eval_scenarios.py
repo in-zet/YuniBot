@@ -375,6 +375,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="마이/베스트 그림", question="마이마이 내 베스트 그림으로 뽑아 줘",
         shown_from=("report_best",), must_call=("image_table_image",),
     ),
+    # 디자인을 말했을 때만 style_game을 준다(2026-12-27). 표의 게임은 츄니즘 그대로다.
+    Scenario(
+        name="그림/마이마이풍", question="내 츄니즘 레이팅표 마이마이 스타일로 그려줘",
+        shown_from=("report_best",), must_call=("report_best", "image_table_image"),
+        must_args=(("image_table_image", "style_game", "maimai"),),
+    ),
     Scenario(
         name="마이/AP 가정 레이팅표",
         question="마이마이에서 PANDORA PARADOXXX 리마스터 100.6% 올퍼로 치면 레이팅표 어떻게 돼? 그려줘",

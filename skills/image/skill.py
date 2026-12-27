@@ -26,6 +26,7 @@ class Layout(StrEnum):
 class StyleGame(StrEnum):
     """그림의 디자인을 어느 게임풍으로 하는가(표의 게임과는 상관없다). 값은 `render.STYLES`의 이름과 같다."""
 
+    YUNI = "yuni"
     MAIMAI = "maimai"
 
 
@@ -73,9 +74,9 @@ async def table_image(
     ctx: ToolContext,
     table: Annotated[TableRef, TableNeeds(nonempty=[tc.SONG])],
     layout: Layout = Layout.CARD,
-    style_game: StyleGame = StyleGame.MAIMAI,
+    style_game: StyleGame = StyleGame.YUNI,
 ) -> ToolResult:
-    """표를 재킷이 들어간 그림으로 그려 보낸다. 그림을 달라고 했을 때만 쓴다. layout은 안 주면 card(재킷 카드 격자)다. 사용자가 "목록", "리스트", "한 줄씩"이라고 말했을 때만 list를 준다 — 정렬 순서나 곡 수가 많은 것만으로 list를 고르지 않는다. style_game은 그림의 디자인을 어느 게임풍으로 할지다(표의 게임이 아니다). 지금은 maimai 하나뿐이니 주지 않는다."""
+    """표를 재킷이 들어간 그림으로 그려 보낸다. 그림을 달라고 했을 때만 쓴다. layout은 안 주면 card(재킷 카드 격자)다. 사용자가 "목록", "리스트", "한 줄씩"이라고 말했을 때만 list를 준다 — 정렬 순서나 곡 수가 많은 것만으로 list를 고르지 않는다. style_game은 그림의 디자인을 어느 게임풍으로 할지다(표의 게임이 아니다). 안 주면 yuni(유니 스타일)이고, 사용자가 마이마이풍으로 그려 달라고 말했을 때만 maimai를 준다."""
     assert isinstance(table, WorkTable)
     try:
         render.check_extras(table, Layout(layout).value)

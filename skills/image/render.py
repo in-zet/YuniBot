@@ -35,8 +35,8 @@ Layout = Literal["card", "list"]
 view = load_sibling(__file__, "view", prefix="image")
 # 스타일 게임 → 그리는 모듈. 모듈은 `draw_cards`·`draw_list`·`draw_rating_cards`·`draw_rating_list`와
 # `card_columns`·`list_columns`를 갖는다. 스타일을 더하려면 파일 하나를 만들어 여기에 적는다.
-DEFAULT_STYLE = "maimai"
-STYLES = {"maimai": load_sibling(__file__, "style_maimai", prefix="image")}
+DEFAULT_STYLE = "yuni"
+STYLES = {name: load_sibling(__file__, f"style_{name}", prefix="image") for name in ("yuni", "maimai")}
 
 CARD_PAGE_ROWS = 8  # 카드 그림 한 장의 최대 줄 수(개수가 아니라 줄로 센다, 2026-10-21 결정)
 LIST_PAGE_ROWS = 30  # 목록 그림 한 장의 최대 줄 수(두 단이면 한 줄에 두 곡)
@@ -278,7 +278,7 @@ def _split(table: WorkTable, layout: Layout, style: str) -> list[list[Segment]]:
         return split_pages(table, _RATING_ROWS_MAX)
     module = STYLES[style]
     if layout == "card":
-        return split_pages(table, CARD_PAGE_ROWS, module.card_columns(table.row_count))
+        return split_pages(table, CARD_PAGE_ROWS, module.card_columns(table.row_count, table.game or DEFAULT_GAME))
     return split_pages(table, LIST_PAGE_ROWS, module.list_columns(table.row_count, len(shown_columns(table).extras)))
 
 
