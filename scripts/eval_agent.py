@@ -136,11 +136,12 @@ def judge_scenario(scenario: Scenario, trace: TurnTrace) -> list[str]:
         problems.append(f"{'/'.join(scenario.must_call_any)} 중 아무것도 안 불렸다")
     problems.extend(f"{name}이 안 불렸다" for name in scenario.must_call if name not in called)
     problems.extend(f"{name}이 불렸다" for name in scenario.must_not_call if name in called)
-    for tool_name, arg, text in scenario.must_args:
-        values = [args.get(arg) for name, args in trace.calls if name == tool_name]
-        joined = [" ".join(map(str, v)) if isinstance(v, list) else str(v or "") for v in values]
-        if not any(option in value for value in joined for option in text.split("|")):
-            problems.append(f"{tool_name}의 {arg}에 '{text}'가 없다(받은 값: {values})")
+    for rules, wanted in ((scenario.must_args, True), (scenario.must_not_args, False)):
+        for tool_name, arg, text in rules:
+            values = [args.get(arg) for name, args in trace.calls if name == tool_name]
+            joined = [" ".join(map(str, v)) if isinstance(v, list) else str(v or "") for v in values]
+            if any(option in value for value in joined for option in text.split("|")) != wanted:
+                problems.append(f"{tool_name}의 {arg}에 '{text}'가 {'없다' if wanted else '있다'}(받은 값: {values})")
     problems.extend(f"답에 '{text}'가 있다: {trace.answer[:200]!r}" for text in scenario.must_not_say if text in trace.answer)
     problems.extend(f"답에 '{text}'가 없다: {trace.answer[:200]!r}" for text in scenario.must_say if text not in trace.answer)
     if scenario.must_attach and not trace.attached:

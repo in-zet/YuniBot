@@ -18,7 +18,7 @@ services: [songdb, records, image_cache, tables]
 
 ## 도구
 
-- `table_image(table, layout: card | list = card, style_game: yuni | maimai = yuni)` — 슬래시 없음, `mutates` 아님. `table`은 `Annotated[TableRef, TableNeeds(nonempty=[SONG])]`라 곡 칸이 빈 행은 실행기가 뺀다.
+- `table_image(table, layout: card | list = card, style_game: yuni | maimai | arcaea = yuni)` — 슬래시 없음, `mutates` 아님. `table`은 `Annotated[TableRef, TableNeeds(nonempty=[SONG])]`라 곡 칸이 빈 행은 실행기가 뺀다.
 - 결과: `Display.files`에 그림(쪽마다 한 장), `ToolResult.drew_table`에 표 id(코어가 그 표의 글자 자동 출력을 건너뜀), `data`에 `table`·`images`·`rows`·`missing_jackets`.
 - 표를 거르거나 정렬하거나 묶지 않는다. 묶음·표지·요약·행 번호는 표가 가진 그대로 그린다.
 
@@ -29,11 +29,11 @@ services: [songdb, records, image_cache, tables]
 - **`SongRecord.jacket`**: 시드의 `jacket` 값(파일 이름). Chunimaru 덧씌우기가 시드에 없던 곡을 만들 때나, 시드에 재킷이 없던 곡에는 Chunimaru가 준 전체 주소를 넣는다(설계에는 없던 보강 — 최신 곡의 재킷이 빈 사각형이 되지 않게). 시드에 값이 있으면 덮어쓰지 않는다. `songdb.jacket_for(title)`로 꺼낸다. Chunimaru가 준 주소는 시드 값이 있어도 `SongRecord.jacket_fallback`에 따로 두고(`songdb.jacket_fallback_for`), `table_image`가 CHUNITHM-NET 재킷을 못 받은 곡만 이 주소로 한 번 더 받는다(2026-10-22, 세가 사이트 장애 때 신곡 재킷이 전부 빈 칸이었다). 이것도 못 받으면 기본 재킷이다.
 - **캐시와 받기**: 파일 이름은 주소의 마지막 부분. 디스크에 있으면 받지 않는다. 받은 바이트는 Pillow로 그림인지 검사한 뒤에만 저장한다(HTML 오류 페이지가 영구 캐시되지 않게). 실패한 그림은 None이고 캐시하지 않는다. 재킷이 None이면 빈 사각형이 아니라 음표가 있는 **기본 재킷**을 그린다(`common.default_jacket`, 2026-10-22 사용자 지시, 그림 파일 없이 도형으로. 파스텔 바탕에 흰 음표 하나 — 2026-12-27 사용자 결정). 같은 주소는 한 번만 받고 동시에 8개까지.
 - **호출 간격**: `HttpService.get(url, *, min_interval_seconds=None)`을 더해 그림 받기만 호스트별 0.1초 간격으로 센다(기본 1초면 50장에 50초). 한도 계수기는 (호스트, 간격)별이다.
-- **그리는 코드(2026-12-27 개편)**: `skill.py`가 songdb·records·image_cache로 재료를 모은다. `render.py`는 표를 읽어 그릴 내용(`view.py`: `Head`·`Section`·`Card`·`Fields`)으로 옮기고 쪽을 나눈다. 그리기는 스타일마다 파일 하나(`style_yuni.py`·`style_maimai.py`)이고 `render.STYLES`에 적는다. 두 스타일이 같이 쓰는 것(재킷·로고·글자 다듬기·묶음 이름)은 `common.py`, 레이팅 숫자의 색 단계는 `rating_look.py`.
+- **그리는 코드(2026-12-27 개편)**: `skill.py`가 songdb·records·image_cache로 재료를 모은다. `render.py`는 표를 읽어 그릴 내용(`view.py`: `Head`·`Section`·`Card`·`Fields`)으로 옮기고 쪽을 나눈다. 그리기는 스타일마다 파일 하나(`style_yuni.py`·`style_maimai.py`·`style_arcaea.py`)이고 `render.STYLES`에 적는다. 스타일이 같이 쓰는 것(재킷·로고·글자 다듬기·글꼴 잇기·묶음 이름)은 `common.py`, 유니와 아르케아 스타일이 같이 쓰는 배치(한 줄 장수·카드 자리·쪽 채우기)는 `grid.py`, 레이팅 숫자의 색 단계는 `rating_look.py`.
 
 ## 스타일 게임 (2026-12-27 사용자 결정)
 
-- `style_game`은 그림의 디자인을 어느 게임풍으로 하는가다. 표의 게임과는 상관없다. `yuni`(기본)와 `maimai`가 있고 어느 쪽이든 모든 게임의 표를 그린다(이름과 기본값은 2026-12-27 사용자 결정). 스타일을 더하려면 `style_<이름>.py`를 만들어 `render.STYLES`와 `skill.StyleGame`에 적는다.
+- `style_game`은 그림의 디자인을 어느 게임풍으로 하는가다. 표의 게임과는 상관없다. `yuni`(기본)·`maimai`·`arcaea`가 있고 어느 쪽이든 모든 게임의 표를 그린다(이름과 기본값은 2026-12-27 사용자 결정). 스타일을 더하려면 `style_<이름>.py`를 만들어 `render.STYLES`와 `skill.StyleGame`에 적는다.
 
 ## 유니 스타일
 
@@ -47,6 +47,17 @@ CHUNITHM UNIVERSE·YOUNITHM의 분위기(밝은 하늘, 육각 무늬, 게이트
 - **램프**: 테두리와 오른쪽 위 이름표. FC·FR → FC+ → AJ·AP·PM(빛 번짐) → AJC·AP+·MAX(무지개·반짝임) 순으로 화려해진다. 넓은 큰 카드에는 전체 이름을 쓴다. 목록은 줄 오른쪽 끝을 램프 색으로 채운다. 가정한 채보는 청록 테두리와 "가정" 표시.
 - **최종 레이팅**: 단계마다 밝은 바탕용 색을 따로 둔다(`_TIERS`). 모두 흰 테두리 하나이고, 무지개는 옅은 빛, 극무지개는 비스듬한 진한 무지개와 조금 더 센 빛. 셋째·넷째 자리는 효과 없이 작은 회색. 아르케아 10.00부터 빛 번짐.
 - **글꼴**: Jost → Noto Sans JP → 한글은 G마켓 산스(숫자와 크기가 맞게 0.86배로 줄이고 올린다) → Pretendard JP → `fonts-noto-cjk`. G마켓 산스에는 가나도 있어 일본어 글꼴보다 뒤에 둔다(앞에 두면 한 제목에서 글꼴이 섞인다). 모두 OFL이고 라이선스를 같이 넣었다.
+
+## 아르케아 스타일
+
+Divine Oblivion(DEINOS PHAINEIN)의 분위기(남보라 밤, 금빛 가시 고리, 유리 조각)를 따온 어두운 그림(2026-12-27 사용자 결정). 배치 규칙은 유니 스타일과 같다(`grid.py`).
+
+- **색**: 카드는 모두 같은 남보라에 라벤더 두 줄 테두리. 금색은 초상의 고리·별·작은 이름에만 쓴다. 램프 테두리와 최종 레이팅은 게임의 원래 색을 지킨다(사용자 결정).
+- **글자**: 그림이 스스로 붙이는 말은 영어(TOP·NEXT·AVERAGE·PLAYER·SYNCED·NOT SYNCED YET·NO RECORD·ASSUMED·CHARTS). 표 이름·과정·칸 이름처럼 표가 가진 말은 그대로 둔다.
+- **카드**: 재킷 아래 끝에 배지가 걸린다 — 가운데 마름모에 상수, 왼쪽 날개에 난이도, 오른쪽 날개에 랭크(없는 것은 별). ULTIMA는 검은 바탕에 붉은 줄. 재킷이 없으면 남색 음표.
+- **램프**: 테두리 색과 이름표. AJC·AP+·MAX는 무지개 테두리에 위아래 가운데마다 뾰족한 마름모 장식 셋. 작은 카드와 목록에서는 글자에 닿지 않게 안쪽을 짧게 한다. 테두리가 깨진 모양, 두 줄 무지개는 시안에서 기각. 목록 줄에도 램프 테두리가 있다.
+- **최종 레이팅**: 무지개는 파스텔에 옅은 빛, 극무지개는 비스듬한 진한 무지개에 흰 윤과 더 센 빛.
+- **글꼴**: Exo(이름과 닉네임은 Cinzel) → Noto Sans JP → 한글은 Pretendard JP(0.9배) → `fonts-noto-cjk`. Exo·Cinzel은 OFL이고 라이선스를 같이 넣었다.
 
 ## 마이마이 스타일
 

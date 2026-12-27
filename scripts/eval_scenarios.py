@@ -7,6 +7,7 @@ must_call: 전부 불려야 한다.
 must_not_call: 하나도 불리면 안 된다.
 must_args: (도구, 인자, 글자) — 그 도구를 부른 호출 중 하나는 그 인자 값(목록이면 항목을 이어 붙인 글)에 그 글자가 들어 있어야 한다.
            글자는 "|"로 나눠 여러 개를 줄 수 있다(하나만 들어 있으면 된다).
+must_not_args: must_args와 같은 모양. 그 도구를 부른 어떤 호출에도 그 글자가 있으면 안 된다.
 must_say: 플레이어가 받는 글에 이 글자가 모두 있어야 한다.
 must_not_say: 플레이어가 받는 글(유니의 말 + 붙는 표시물)에 이 글자가 하나도 없어야 한다.
 """
@@ -26,6 +27,7 @@ class Scenario:
     must_call: tuple[str, ...] = ()
     must_not_call: tuple[str, ...] = ()
     must_args: tuple[tuple[str, str, str], ...] = ()
+    must_not_args: tuple[tuple[str, str, str], ...] = ()
     must_not_say: tuple[str, ...] = ()
     must_say: tuple[str, ...] = ()
     # 대화 스레드 안의 지침처럼 프롬프트 맥락에 더 넣을 글(튜토리얼 DM 대화 시험용).
@@ -374,12 +376,18 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario(
         name="마이/베스트 그림", question="마이마이 내 베스트 그림으로 뽑아 줘",
         shown_from=("report_best",), must_call=("image_table_image",),
+        must_not_args=(("image_table_image", "style_game", "maimai|arcaea"),),
     ),
     # 디자인을 말했을 때만 style_game을 준다(2026-12-27). 표의 게임은 츄니즘 그대로다.
     Scenario(
         name="그림/마이마이풍", question="내 츄니즘 레이팅표 마이마이 스타일로 그려줘",
         shown_from=("report_best",), must_call=("report_best", "image_table_image"),
         must_args=(("image_table_image", "style_game", "maimai"),),
+    ),
+    Scenario(
+        name="그림/아르케아풍", question="내 츄니즘 레이팅표 아르케아 스타일로 그려줘",
+        shown_from=("report_best",), must_call=("report_best", "image_table_image"),
+        must_args=(("image_table_image", "style_game", "arcaea"),),
     ),
     Scenario(
         name="마이/AP 가정 레이팅표",
@@ -440,6 +448,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         name="아르케아/포텐셜표 그림", question="아르케아 포텐셜표 그려줘",
         shown_from=("report_best",), must_call=("image_table_image",),
         must_args=(("report_best", "game", "아르케아|arcaea|Arcaea"),),
+        must_not_args=(("image_table_image", "style_game", "maimai|arcaea"),),
     ),
     Scenario(
         name="아르케아/포텐셜표 팩 칸", question="아르케아 포텐셜표를, 팩 이름 넣어서 그려줘",

@@ -1,7 +1,7 @@
 # skills/image/render.py
 """작업 표를 그림으로 만든다. 입출력(그림 받기·DB)은 하지 않는다 — skill.py가 받아 둔 그림 바이트를 넘긴다.
 
-이 파일은 표를 읽어 그릴 내용(`view.py`)으로 옮기고 쪽을 나눈다. 실제 그리기는 스타일 게임마다 파일 하나(`style_maimai.py`)다.
+이 파일은 표를 읽어 그릴 내용(`view.py`)으로 옮기고 쪽을 나눈다. 실제 그리기는 스타일 게임마다 파일 하나(`style_yuni.py` 등)다.
 묶음·표지·정렬·요약은 표가 가진 그대로 그리고, 행 번호는 글자 출력과 같은 번호를 찍는다. 그릴 칸은 글자 출력에 보이는 칸과
 같다(`visible_columns`). 곡 칸은 숨겨도 그린다(카드의 틀). 상수·곡 레이팅·점수·랭크·난이도·램프는 정해진 자리에, 그 밖의
 보이는 칸(노트 수·작곡가·어택 수 등)은 범용 칸으로 그린다. 글자는 셀의 보일 글자를 그대로 쓴다."""
@@ -36,7 +36,7 @@ view = load_sibling(__file__, "view", prefix="image")
 # 스타일 게임 → 그리는 모듈. 모듈은 `draw_cards`·`draw_list`·`draw_rating_cards`·`draw_rating_list`와
 # `card_columns`·`list_columns`를 갖는다. 스타일을 더하려면 파일 하나를 만들어 여기에 적는다.
 DEFAULT_STYLE = "yuni"
-STYLES = {name: load_sibling(__file__, f"style_{name}", prefix="image") for name in ("yuni", "maimai")}
+STYLES = {name: load_sibling(__file__, f"style_{name}", prefix="image") for name in ("yuni", "maimai", "arcaea")}
 
 CARD_PAGE_ROWS = 8  # 카드 그림 한 장의 최대 줄 수(개수가 아니라 줄로 센다, 2026-10-21 결정)
 LIST_PAGE_ROWS = 30  # 목록 그림 한 장의 최대 줄 수(두 단이면 한 줄에 두 곡)

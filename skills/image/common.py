@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
@@ -103,11 +104,77 @@ def has_glyph(path: str, char: str) -> bool:
     return _shape(path, char) != _shape(path, _MISSING)
 
 
-@lru_cache(maxsize=1)
-def default_jacket() -> Image.Image:
-    """재킷이 없을 때의 그림: 파스텔 바탕에 모서리가 둥근 흰 음표 하나."""
+@dataclass(frozen=True, slots=True)
+class FontFile:
+    """글꼴 파일 하나. `scale`·`rise`는 옆 글꼴과 크기·높이를 맞추는 값(글자 크기에 대한 비율)."""
+
+    path: Path
+    variable: bool = False  # 굵기를 고를 수 있는 글꼴
+    weight: int | None = None  # 고정할 굵기. None이면 부르는 쪽이 준 굵기
+    scale: float = 1
+    rise: float = 0
+    min_weight: int = 0  # 이 굵기부터만 쓴다
+
+
+_NOTO = FontFile(Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"))  # 이미지에 깐 글꼴. 다른 데 없는 글자용
+
+
+class Typeface:
+    """글꼴 여러 개를 하나처럼 쓴다. 글자마다 앞에서부터 그 글자가 있는 글꼴로 그린다. `zoom`은 확대 배율."""
+
+    def __init__(self, zoom: int, files: Sequence[FontFile]) -> None:
+        self._zoom = zoom
+        self._files = [file for file in (*files, _NOTO) if file.path.is_file()]
+        self._font = lru_cache(maxsize=512)(self._load)
+        self.runs = lru_cache(maxsize=4096)(self._split)
+
+    def _load(self, index: int, size: float, weight: int) -> ImageFont.FreeTypeFont:
+        file = self._files[index]
+        pixels = size * file.scale * self._zoom
+        font = ImageFont.truetype(file.path, int(pixels) if file.scale == 1 else round(pixels))
+        if file.variable:
+            font.set_variation_by_axes([file.weight or weight])
+        return font
+
+    def _index(self, char: str, weight: int) -> int:
+        if char.isspace():
+            return 0
+        usable = (i for i, file in enumerate(self._files) if weight >= file.min_weight and has_glyph(str(file.path), char))
+        return next(usable, 0)
+
+    def _split(self, text: str, weight: int) -> tuple[tuple[int, str], ...]:
+        """(글꼴 번호, 이어진 글자)로 나눈다."""
+        runs: list[tuple[int, str]] = []
+        for char in clean(text):
+            index = self._index(char, weight)
+            if runs and runs[-1][0] == index:
+                runs[-1] = (index, runs[-1][1] + char)
+            else:
+                runs.append((index, char))
+        return tuple(runs)
+
+    def width(self, size: float, text: str, weight: int) -> float:
+        return sum(self._font(index, size, weight).getlength(part) for index, part in self.runs(text, weight)) / self._zoom
+
+    def write(
+        self, draw: ImageDraw.ImageDraw, x: float, y: float, text: str, size: float, weight: int, fill: Any, stroke: int = 0
+    ) -> None:
+        """확대한 좌표로 글자를 쓴다. y는 바닥선이다."""
+        for index, part in self.runs(text, weight):
+            font = self._font(index, size, weight)
+            rise = size * self._files[index].rise * self._zoom
+            draw.text((x, y - rise), part, font=font, fill=fill, anchor="ls", stroke_width=stroke)
+            x += font.getlength(part)
+
+
+_PASTEL = ((124, 116, 232), (176, 132, 232), (240, 156, 206))
+
+
+@lru_cache(maxsize=4)
+def default_jacket(colors: tuple[Color, ...] = _PASTEL, note: Color = _WHITE) -> Image.Image:
+    """재킷이 없을 때의 그림: 바탕(기본은 파스텔)에 모서리가 둥근 음표 하나."""
     size, k = 480, 2
-    image = gradient((size, size), ((124, 116, 232), (176, 132, 232), (240, 156, 206)), vertical=True)
+    image = gradient((size, size), colors, vertical=True)
     mask = Image.new("L", (size * k, size * k), 0)
     draw = ImageDraw.Draw(mask)
     left, right, top, slope, thick = 190, 334, 150, 26, 26  # 기둥 두 개의 가운데 x, 왼쪽 기둥 위 끝, 오른쪽이 높은 정도
@@ -124,7 +191,7 @@ def default_jacket() -> Image.Image:
         bar(left, top + offset, right, top - slope + offset, thick)
     for x, y in ((left, 330), (right, 330 - slope)):
         draw.ellipse(((x + thick / 2 - 88) * k, (y - 34) * k, (x + thick / 2) * k, (y + 38) * k), fill=255)
-    over(image, (0, 0), _WHITE, mask.resize((size, size), Image.Resampling.LANCZOS))
+    over(image, (0, 0), note, mask.resize((size, size), Image.Resampling.LANCZOS))
     return image
 
 

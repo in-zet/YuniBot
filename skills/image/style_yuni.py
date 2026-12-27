@@ -9,12 +9,11 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from functools import lru_cache
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter
 
 from core.sibling import load_sibling
 
@@ -22,12 +21,12 @@ if TYPE_CHECKING:
     from skills.image.view import Card, Fields, Head, Section
 
 common: Any = load_sibling(__file__, "common", prefix="image")
+grid: Any = load_sibling(__file__, "grid", prefix="image")
 look: Any = load_sibling(__file__, "rating_look", prefix="image")
 
 Color = tuple[int, int, int]
 Colors = Sequence[Color]
 Point = tuple[float, float]
-Font = ImageFont.FreeTypeFont
 
 _K = 2
 _ROOT3 = math.sqrt(3)
@@ -123,115 +122,47 @@ _EXTREME_RATING: Colors = (
 
 # ---------------------------------------------------------------- 크기
 
-_MARGIN = 48
-_GAP = 16
-_WIDTH = 2240  # 레이팅표 너비
+_MARGIN = grid.MARGIN
 _RATING_HEAD_H = 400
 _HEAD_H = 226
-_SECTION_H = 76  # 묶음 이름 줄
 _SECTION_GAP = 28
-_HERO_H = 246
 _CUT = 20  # 작은 카드의 잘린 모서리(세로 길이)
 _HERO_CUT = 26
 _HERO_EXTRA_H = 38  # 범용 칸을 한 줄에 나란히 적는 자리
 _EXTRA_LINE = 27
 _EXTRA_PAD = 10  # 점수 줄과 범용 칸 사이(가는 줄이 들어간다)
 _SLIM = 330  # 큰 카드에서 재킷을 뺀 폭이 이보다 좁으면 줄여 쓴 배치로 그린다
-_FEW_CARDS = 18  # 이 수까지는 한 줄에 6장
-_CARD_W = {"arcaea": 254}  # 소수점 아래가 긴 곡 레이팅이 들어가게 넓다
-_CARD_W_DEFAULT = 224
-_ROW_H = 84
-_ROW_GAP = 14
+_ROW_H = grid.ROW_H
 _ROW_HEXAGON = 24
 _ROW_PAD = 11
 _ROW_CUT = _ROW_H / 2 - _ROW_HEXAGON / 2 - _ROW_PAD / _ROOT3  # 번호 육각형이 세로 가운데에 오면서 간격이 고른 값
-_TWO_COLUMN_W = 1064
-_ONE_COLUMN_W = 1384
-_ONE_COLUMN_EXTRAS = 2  # 한 단에서 이 수를 넘는 범용 칸은 그만큼 줄을 넓혀 제목 자리를 지킨다
-_ONE_COLUMN_ROWS = 20  # 목록이 이 수를 넘고 범용 칸이 없으면 두 단
-_LIST_EXTRA_W = 176
-
-
-@dataclass(frozen=True, slots=True)
-class _RatingLayout:
-    """레이팅표 배치. `frames`는 묶음마다 (큰 카드 수, 그 줄에 같이 놓는 작은 카드 수)."""
-
-    columns: int
-    frames: tuple[tuple[int, int], tuple[int, int]]
-    continuous: bool = False  # 두 묶음이 한 틀을 나눈 것이라 번호를 이어서 센다(상위 10 → 하위 40은 11번부터)
-
-
-# 묶음 크기(30+20·35+15·10+40)가 빈칸 없이 떨어지게 게임마다 줄 수를 맞췄다.
-_LAYOUTS = {
-    "chunithm": _RatingLayout(9, ((3, 0), (2, 0))),
-    "maimai": _RatingLayout(10, ((3, 2), (2, 3))),
-    "arcaea": _RatingLayout(8, ((2, 0), (0, 0)), continuous=True),
-}
+_LIST_EXTRA_W = grid.LIST_EXTRA_W
 
 
 # ---------------------------------------------------------------- 글자
 
 _FONTS = Path(__file__).parent / "fonts"
-_LATIN, _KOREAN_BOLD, _KOREAN = 0, 2, 3
-# 앞에서부터 그 글자가 있는 글꼴로 그린다: 영문·숫자 → 일본어 → 한글(굵기 둘. 가나도 있어 일본어 뒤에 둔다) → 그 밖 → 이미지에 깐 Noto(있으면).
-_FONT_CHAIN = tuple(
-    str(path) for path in (
-        _FONTS / "Jost.ttf", _FONTS / "NotoSansJP.ttf", _FONTS / "GmarketSansTTFBold.ttf",
-        _FONTS / "GmarketSansTTFMedium.ttf", _FONTS / "PretendardJP-Bold.otf",
-        Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-    ) if path.is_file()
-)
-_VARIABLE = {"Jost.ttf": None, "NotoSansJP.ttf": 750}  # 굵기를 고를 수 있는 글꼴과 고정할 굵기(None이면 글자 종류대로)
-_KOREAN_SCALE = 0.86  # 한글이 숫자보다 커 보이지 않게 줄이고, 줄인 만큼 올려 가운데를 맞춘다
-_KOREAN_RAISE = 0.08
+# 앞에서부터 그 글자가 있는 글꼴로 그린다: 영문·숫자 → 일본어 → 한글(굵기 둘. 가나도 있어 일본어 뒤에 둔다) → 그 밖.
+# 한글은 숫자보다 커 보이지 않게 줄이고, 줄인 만큼 올려 가운데를 맞춘다.
+_FACE = common.Typeface(_K, (
+    common.FontFile(_FONTS / "Jost.ttf", variable=True),
+    common.FontFile(_FONTS / "NotoSansJP.ttf", variable=True, weight=750),
+    common.FontFile(_FONTS / "GmarketSansTTFBold.ttf", scale=0.86, rise=0.08, min_weight=700),
+    common.FontFile(_FONTS / "GmarketSansTTFMedium.ttf", scale=0.86, rise=0.08),
+    common.FontFile(_FONTS / "PretendardJP-Bold.otf"),
+))
 
 # 글자 굵기. 700부터 한글도 굵은 글꼴을 쓴다.
 _HEAVY, _BOLD, _TITLE, _NARROW, _PLAIN = 800, 700, 680, 650, 600
 
 
-@lru_cache(maxsize=512)
-def _load(index: int, size: float, weight: int) -> Font:
-    path = Path(_FONT_CHAIN[index])
-    if index in (_KOREAN_BOLD, _KOREAN):
-        return ImageFont.truetype(path, round(size * _KOREAN_SCALE * _K))
-    font = ImageFont.truetype(path, int(size * _K))
-    if path.name in _VARIABLE:
-        font.set_variation_by_axes([_VARIABLE[path.name] or weight])
-    return font
-
-
-@lru_cache(maxsize=8192)
-def _font_index(char: str) -> int:
-    if char.isspace():
-        return _LATIN
-    return next((index for index, path in enumerate(_FONT_CHAIN) if common.has_glyph(path, char)), _LATIN)
-
-
-@lru_cache(maxsize=4096)
-def _runs(text: str, weight: int) -> tuple[tuple[int, str], ...]:
-    runs: list[tuple[int, str]] = []
-    for char in common.clean(text):
-        index = _font_index(char)
-        if index == _KOREAN_BOLD and weight < _BOLD:
-            index = _KOREAN
-        if runs and runs[-1][0] == index:
-            runs[-1] = (index, runs[-1][1] + char)
-        else:
-            runs.append((index, char))
-    return tuple(runs)
-
-
 def _width(size: float, text: str, weight: int = _HEAVY) -> float:
-    return sum(_load(index, size, weight).getlength(part) for index, part in _runs(text, weight)) / _K
+    return _FACE.width(size, text, weight)
 
 
 def _write(draw: ImageDraw.ImageDraw, x: float, y: float, text: str, size: float, weight: int, fill: Any, stroke: int = 0) -> None:
     """확대한 좌표로 글자를 쓴다. y는 바닥선이다."""
-    for index, part in _runs(text, weight):
-        font = _load(index, size, weight)
-        rise = size * _KOREAN_RAISE * _K if index in (_KOREAN_BOLD, _KOREAN) else 0
-        draw.text((x, y - rise), part, font=font, fill=fill, anchor="ls", stroke_width=stroke)
-        x += font.getlength(part)
+    _FACE.write(draw, x, y, text, size, weight, fill, stroke)
 
 
 def _text(
@@ -383,7 +314,7 @@ def _coin(image: Image.Image, cx: float, cy: float, r: float, color: Color, symb
 
 # ---------------------------------------------------------------- 바탕
 
-def _background(width: int, height: int, head_h: int) -> Image.Image:
+def _background(width: int, height: int, rating: bool) -> Image.Image:
     """옅은 하늘에 삼각 격자, 그 마디에서 반짝이는 별, 양 끝의 빛줄기."""
     size = (width * _K, height * _K)
     image = Image.blend(
@@ -406,7 +337,7 @@ def _background(width: int, height: int, head_h: int) -> Image.Image:
             if rng.random() < 0.16:
                 _sparkle(image, j * cell + i % 2 * cell / 2, i * step, rng.choice((7, 10, 14)), _WHITE)
     light = Image.new("L", (width // 8, height // 8))
-    w, h = width / 8, head_h / 8
+    w, h = width / 8, (_MARGIN + (_RATING_HEAD_H if rating else _HEAD_H)) / 8
     ImageDraw.Draw(light).ellipse((w * 0.2, -h * 0.5, w * 0.8, h * 1.35), fill=235)
     common.over(image, (0, 0), _WHITE, light.filter(ImageFilter.GaussianBlur(28)).resize(size, Image.Resampling.BILINEAR))
     ribbons: tuple[tuple[int, int, Colors], ...] = (
@@ -608,10 +539,11 @@ def _small_card(image: Image.Image, card: Card, x: float, y: float, w: float, fi
         _extra_line(image, left, right, base + _EXTRA_PAD + _EXTRA_LINE * i, item, ink=ink, sub=_DARK_SUB if _dark(card) else _SUB)
 
 
-def _hero(image: Image.Image, card: Card, x: float, y: float, w: float, body: float, extra_h: float, extra_lines: int) -> None:
-    """큰 카드: 왼쪽에 재킷, 오른쪽에 이름과 숫자. 범용 칸은 아래에 이어 붙인다(`body`는 그 윗부분, `extra_h`는 붙인 부분의 높이).
+def _hero(image: Image.Image, card: Card, slot: Any, x: float, y: float, extra_lines: int) -> None:
+    """큰 카드: 왼쪽에 재킷, 오른쪽에 이름과 숫자. 범용 칸은 아래에 이어 붙인다(`slot.extra_h`가 그 높이).
     `extra_lines`는 그 안에서 나눠 적을 줄 수."""
-    h = body + extra_h
+    w, h, extra_h = slot.w, slot.h, slot.extra_h
+    body = h - extra_h
     colors = _frame(image, card, x, y, w, h, _HERO_CUT)
     fill, _, ink = colors
     _hexagon_pattern(image, x, y, w, h, fill)
@@ -680,8 +612,9 @@ def _hexagon_pattern(image: Image.Image, x: float, y: float, w: float, h: float,
     common.over(image, _px((x, y)), color, layer)
 
 
-def _empty_card(image: Image.Image, x: float, y: float, w: float, h: float, cut: float) -> None:
+def _empty_card(image: Image.Image, slot: Any, x: float, y: float) -> None:
     """레이팅표 틀에서 아직 곡이 없는 자리."""
+    w, h, cut = slot.w, slot.h, _HERO_CUT if slot.hero else _CUT
     _polygon(image, _plate(x, y, w, h, cut), (190, 182, 226))
     _polygon(image, _plate(x + 2, y + 2, w - 4, h - 4, cut), (236, 233, 247))
     _text(image, (x + w / 2, y + h / 2 + 8), "기록 없음", 22, (160, 154, 190), _PLAIN, "center")
@@ -689,7 +622,7 @@ def _empty_card(image: Image.Image, x: float, y: float, w: float, h: float, cut:
 
 # ---------------------------------------------------------------- 목록 줄
 
-def _row(image: Image.Image, card: Card, x: float, y: float, w: float, fields: Fields, *, lamps: bool) -> None:
+def _row(image: Image.Image, card: Card, x: float, y: float, w: float, fields: Fields, lamps: bool) -> None:
     """목록 한 줄: 번호, 재킷, 제목(아래에 난이도·상수), 범용 칸, 점수·랭크·곡 레이팅, 램프. `lamps`는 표에 램프가 있는가."""
     colors = _frame(image, card, x, y, w, _ROW_H, _ROW_CUT, thin=True)
     fill, _, ink = colors
@@ -991,158 +924,11 @@ def _group_section(image: Image.Image, y: float, section: Section, index: int) -
 
 # ---------------------------------------------------------------- 표
 
-def card_columns(rows: int, game: str) -> int:
-    """카드 한 줄의 장수. 표 전체 크기로 정해서 쪽마다 폭이 같다."""
-    if rows <= _FEW_CARDS:
-        return 6
-    return 8 if game in _CARD_W else 9
-
-
-def list_columns(rows: int, extras: int) -> int:
-    """목록의 단 수. 범용 칸이 있거나 곡이 적으면 한 단."""
-    return 2 if rows > _ONE_COLUMN_ROWS and not extras else 1
-
-
-def _draw_rows(image: Image.Image, section: Section, fields: Fields, y: float, width: float, columns: int, *, lamps: bool) -> float:
-    """행을 단마다 위에서 아래로 채우고 아래 끝 y를 돌려준다."""
-    lines = -(-len(section.cards) // columns)
-    for i, card in enumerate(section.cards):
-        x = _MARGIN + i // lines * (width + _GAP)
-        _row(image, card, x, y + i % lines * (_ROW_H + _ROW_GAP), width, fields, lamps=lamps)
-    return y + lines * (_ROW_H + _ROW_GAP) - _ROW_GAP
-
-
-def _has_lamps(sections: Sequence[Section]) -> bool:
-    return any(card.lamp is not None for section in sections for card in section.cards)
-
-
-def _ordinary(
-    head: Head, sections: Sequence[Section], width: int, block: Callable[[Section], float],
-    draw: Callable[[Image.Image, Section, float], object],
-) -> Image.Image:
-    """보통 표: 머리말 아래에 묶음을 차례로. `block`은 묶음의 높이, `draw`는 그 자리에 그리는 함수."""
-    line = _SECTION_H if common.grouped(sections) else 0
-    height = 2 * _MARGIN + _HEAD_H + sum(line + block(section) for section in sections) + _SECTION_GAP * (len(sections) - 1)
-    image = _background(width, math.ceil(height), _MARGIN + _HEAD_H)
-    _draw_head(image, head)
-    y: float = _MARGIN + _HEAD_H
-    for index, section in enumerate(sections):
-        if line:
-            _group_section(image, y, section, index)
-        draw(image, section, y + line)
-        y += line + block(section) + _SECTION_GAP
-    return _finish(image)
-
-
-def draw_cards(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    columns, card_w = card_columns(rows, head.game), _CARD_W.get(head.game, _CARD_W_DEFAULT)
-    height = _card_height(card_w, fields)
-
-    def draw(image: Image.Image, section: Section, y: float) -> None:
-        for i, card in enumerate(section.cards):
-            _small_card(image, card, _MARGIN + i % columns * (card_w + _GAP), y + i // columns * (height + _GAP), card_w, fields)
-
-    return _ordinary(
-        head, sections, 2 * _MARGIN + columns * (card_w + _GAP) - _GAP,
-        lambda section: -(-len(section.cards) // columns) * (height + _GAP) - _GAP, draw,
-    )
-
-
-def draw_list(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    columns, lamps = list_columns(rows, fields.extras), _has_lamps(sections)
-    row_w = _TWO_COLUMN_W if columns == 2 else _ONE_COLUMN_W + _LIST_EXTRA_W * max(0, fields.extras - _ONE_COLUMN_EXTRAS)
-    return _ordinary(
-        head, sections, 2 * _MARGIN + columns * (row_w + _GAP) - _GAP,
-        lambda section: -(-len(section.cards) // columns) * (_ROW_H + _ROW_GAP) - _ROW_GAP,
-        lambda image, section, y: _draw_rows(image, section, fields, y, row_w, columns, lamps=lamps),
-    )
-
-
-def _layout_for(game: str) -> _RatingLayout:
-    return _LAYOUTS.get(game, _LAYOUTS["chunithm"])
-
-
-def _numbered(section: Section, layout: _RatingLayout) -> Section:
-    if not layout.continuous:
-        return section
-    return replace(section, cards=tuple(replace(card, number=card.table_number) for card in section.cards))
-
-
-@dataclass(frozen=True, slots=True)
-class _Slot:
-    """레이팅표에서 카드 한 장의 자리(묶음의 왼쪽 위가 0, 0). `extra_h`는 큰 카드 아래에 붙는 범용 칸의 높이."""
-
-    x: float
-    y: float
-    w: float
-    h: float
-    hero: bool = False
-    extra_h: float = 0
-
-
-def _slots(frame: tuple[int, int], columns: int, count: int, fields: Fields) -> list[_Slot]:
-    heroes, beside = frame
-    card_w = (_WIDTH - 2 * _MARGIN - _GAP * (columns - 1)) / columns
-    step, height = card_w + _GAP, _card_height(card_w, fields)
-    slots: list[_Slot] = []
-    y = 0.0
-    if heroes:
-        # 옆에 작은 카드가 있으면 높이를 맞추고, 없으면 범용 칸을 한 줄에 나란히 쓴다
-        extra_h = _extras_height(fields.extras) if beside else _HERO_EXTRA_H if fields.extras else 0
-        hero_h = height if beside else _HERO_H + extra_h
-        hero_w = ((columns - beside) * step - _GAP * heroes) / heroes
-        slots += [_Slot(i * (hero_w + _GAP), 0, hero_w, hero_h, True, extra_h) for i in range(heroes)]
-        slots += [_Slot((columns - beside + i) * step, 0, card_w, height) for i in range(beside)]
-        y = hero_h + _GAP
-    slots += [
-        _Slot(i % columns * step, y + i // columns * (height + _GAP), card_w, height) for i in range(max(0, count - len(slots)))
-    ]
-    return slots[:count]
-
-
-def draw_rating_cards(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    """레이팅표 카드형: 묶음마다 큰 카드 몇 장과 작은 카드."""
-    del rows
-    layout = _layout_for(head.game)
-    blocks: list[tuple[Section, tuple[int, int], list[_Slot], float]] = []
-    for index, section in enumerate(sections):
-        second = index > 0 or (len(sections) == 1 and common.section_name(section)[0] == "NEW")
-        frame = layout.frames[second]
-        slots = _slots(frame, layout.columns, max(section.slots, len(section.cards)), fields)
-        blocks.append((_numbered(section, layout), frame, slots, max(slot.y + slot.h for slot in slots)))
-    height = 2 * _MARGIN + _RATING_HEAD_H + sum(_SECTION_H + block[3] for block in blocks) + _SECTION_GAP * (len(blocks) - 1)
-    image = _background(_WIDTH, math.ceil(height), _MARGIN + _RATING_HEAD_H)
-    _draw_rating_head(image, head, sections)
-    y: float = _MARGIN + _RATING_HEAD_H
-    for index, (section, frame, slots, block) in enumerate(blocks):
-        _rating_section(image, y, section, index)
-        y += _SECTION_H
-        for i, slot in enumerate(slots):
-            x, top = _MARGIN + slot.x, y + slot.y
-            if i >= len(section.cards):
-                _empty_card(image, x, top, slot.w, slot.h, _HERO_CUT if slot.hero else _CUT)
-            elif slot.hero:
-                _hero(image, section.cards[i], x, top, slot.w, slot.h - slot.extra_h, slot.extra_h, -(-fields.extras // 2) if frame[1] else 1)
-            else:
-                _small_card(image, section.cards[i], x, top, slot.w, fields)
-        y += block + _SECTION_GAP
-    return _finish(image)
-
-
-def draw_rating_list(head: Head, sections: Sequence[Section], fields: Fields, rows: int) -> Image.Image:
-    """레이팅표 목록형: 묶음마다 이름 줄과 두 단."""
-    del rows
-    layout, lamps = _layout_for(head.game), _has_lamps(sections)
-    row_w = _TWO_COLUMN_W + _LIST_EXTRA_W * fields.extras
-    lines = sum(-(-len(section.cards) // 2) for section in sections)
-    height = (
-        2 * _MARGIN + _RATING_HEAD_H + len(sections) * (_SECTION_H - _ROW_GAP) + lines * (_ROW_H + _ROW_GAP)
-        + _SECTION_GAP * (len(sections) - 1)
-    )
-    image = _background(2 * _MARGIN + 2 * row_w + _GAP, height, _MARGIN + _RATING_HEAD_H)
-    _draw_rating_head(image, head, sections)
-    y: float = _MARGIN + _RATING_HEAD_H
-    for index, section in enumerate(sections):
-        _rating_section(image, y, section, index)
-        y = _draw_rows(image, _numbered(section, layout), fields, y + _SECTION_H, row_w, 2, lamps=lamps) + _SECTION_GAP
-    return _finish(image)
+_PAGE = grid.Page(
+    head_h=_HEAD_H, rating_head_h=_RATING_HEAD_H, section_gap=_SECTION_GAP, hero_extra_h=_HERO_EXTRA_H,
+    card_height=_card_height, extras_height=_extras_height, background=_background, head=_draw_head, rating_head=_draw_rating_head,
+    section=_group_section, rating_section=_rating_section, card=_small_card, hero=_hero, empty=_empty_card, row=_row, finish=_finish,
+)
+card_columns, list_columns = grid.card_columns, grid.list_columns
+draw_cards, draw_list = _PAGE.draw_cards, _PAGE.draw_list
+draw_rating_cards, draw_rating_list = _PAGE.draw_rating_cards, _PAGE.draw_rating_list
