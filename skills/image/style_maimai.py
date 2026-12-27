@@ -937,8 +937,6 @@ def _draw_logo(image: Image.Image, cy: int, head: Head) -> bool:
     k = min((_SIDE - 40) / source.width, 180 / source.height)
     logo = source.resize((round(source.width * k), round(source.height * k)), Image.Resampling.LANCZOS)
     image.paste(logo, ((_SIDE - logo.width) // 2, cy - logo.height // 2), logo)
-    if (note := common.logo_note(head)) is not None:
-        _text(image, (_SIDE / 2, cy + logo.height / 2 + 30), note, 22, _SOFT, align="center")
     return True
 
 

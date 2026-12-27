@@ -486,13 +486,14 @@ def test_rating_table_draws_panels_and_both_numbers(texts: list[str]) -> None:
     assert {"31", "50"} <= set(texts)  # 신곡 묶음의 표 번호
 
 
-def test_arcaea_numbers_continue_and_version_is_under_the_logo(texts: list[str]) -> None:
+def test_arcaea_numbers_continue_and_version_is_not_written(texts: list[str]) -> None:
     table = _rating_table(_FRAMES["arcaea"], game="arcaea", rating="12.004", difficulty="FTR", score=9_900_000)
 
     _image(table, profile=render.HeaderProfile(version="7.0"))
 
     assert texts.count("11") == 1  # 하위 40의 첫 곡은 11번 하나만 적는다
-    assert {_said("상위"), _said("하위"), "Ver. 7.0"} <= set(texts)
+    assert {_said("상위"), _said("하위")} <= set(texts)
+    assert not any("7.0" in text for text in texts)
 
 
 @pytest.mark.parametrize("name", ["yuni", "arcaea"])

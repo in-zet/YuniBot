@@ -849,8 +849,8 @@ def _draw_rating_head(image: Image.Image, head: Head, sections: Sequence[Section
         k = min(168 * _K / logo.width, 100 * _K / logo.height)
         logo = logo.resize((round(logo.width * k), round(logo.height * k)), Image.Resampling.LANCZOS)
         image.paste(logo, (int(start * _K), int((middle + 12) * _K - logo.height)), logo)
-    if version := common.logo_note(head) or (head.version if logo is None else None):
-        _text(image, (start, low), version, 22, _SUB, _PLAIN)
+    elif head.version:
+        _text(image, (start, low), head.version, 22, _SUB, _PLAIN)
 
 
 def _draw_head(image: Image.Image, head: Head) -> None:

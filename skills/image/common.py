@@ -225,7 +225,7 @@ def cover_scale(layer: Image.Image, mask: Image.Image) -> float:
 # 레이팅표에 넣는 게임 로고(각 게임 공식 사이트). CHUNITHM·maimai 로고에는 버전 이름이 그려져 있어 그 버전일
 # 때만 쓴다 — 버전이 바뀌면 새 로고를 `logos/`에 넣고 여기에 적는다(그전까지는 로고 없이 그린다).
 _LOGOS = {("chunithm", "Mate"): "chunithm-mate", ("maimai", "CiRCLE PLUS"): "maimai-circle-plus"}
-_PLAIN_LOGOS = {"arcaea": "arcaea"}  # 버전이 안 적힌 로고. 옆에 버전을 작게 적는다
+_PLAIN_LOGOS = {"arcaea": "arcaea"}  # 버전이 안 적힌 로고. 버전과 상관없이 쓴다
 
 
 @lru_cache(maxsize=8)
@@ -238,11 +238,6 @@ def logo(head: Head) -> Image.Image | None:
     """그 게임·버전의 로고. 그 버전의 로고가 없으면 None."""
     name = _PLAIN_LOGOS.get(head.game) or _LOGOS.get((head.game, head.version or ""))
     return _open_logo(name) if name is not None else None
-
-
-def logo_note(head: Head) -> str | None:
-    """로고에 버전이 안 그려져 있어 따로 적을 버전 이름."""
-    return f"Ver. {head.version}" if head.game in _PLAIN_LOGOS and head.version else None
 
 
 def nickname(head: Head) -> str:

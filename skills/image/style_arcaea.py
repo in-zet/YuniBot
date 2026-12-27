@@ -767,12 +767,12 @@ def _silver_mask(logo: Image.Image) -> Image.Image:
     return mask.crop(mask.point([255 * (v > 60) for v in range(256)]).getbbox())
 
 
-def _logo(image: Image.Image, x: float, bottom: float, head: Head) -> str:
-    """로고를 그리고 아래에 적을 버전 글자를 돌려준다. 그 버전의 로고가 없으면 버전 이름만 적는다."""
+def _logo(image: Image.Image, x: float, bottom: float, head: Head) -> None:
+    """게임 로고. 그 버전의 로고가 없으면 줄 아래에 버전 이름을 적는다."""
     logo = common.logo(head)
     if logo is None:
-        return head.version or ""
-    if head.game == "arcaea":  # 어두운 로고라 은빛으로 바꾼다
+        _text(image, (x, bottom + 58), head.version or "", 23, _SUB, _PLAIN)
+    elif head.game == "arcaea":  # 어두운 로고라 은빛으로 바꾼다
         mask = _silver_mask(logo)
         mask = mask.resize((250 * _K, round(mask.height * 250 * _K / mask.width)), Image.Resampling.LANCZOS)
         image.paste(common.gradient(mask.size, (_WHITE, (187, 184, 241))), _px((x, bottom - mask.height / _K)), mask)
@@ -780,7 +780,6 @@ def _logo(image: Image.Image, x: float, bottom: float, head: Head) -> str:
         scale = min(210 * _K / logo.width, 120 * _K / logo.height)
         logo = logo.resize((round(logo.width * scale), round(logo.height * scale)), Image.Resampling.LANCZOS)
         image.paste(logo, _px((x, bottom - logo.height / _K)), logo)
-    return common.logo_note(head) or ""
 
 
 def _draw_rating_head(image: Image.Image, head: Head, sections: Sequence[Section]) -> None:
@@ -812,7 +811,7 @@ def _draw_rating_head(image: Image.Image, head: Head, sections: Sequence[Section
     _rule(image, width - 700, right - 6, 266, _LAVENDER)
     for i in range(look.rating_stars(rating, head.game)):
         _star(image, right - 17 - i * 39, 305, 17, _GOLD_LIGHT)
-    _text(image, (width - 700, 312), _logo(image, width - 700, 254, head), 23, _SUB, _PLAIN)
+    _logo(image, width - 700, 254, head)
 
 
 def _draw_head(image: Image.Image, head: Head) -> None:
